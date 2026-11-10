@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { createUser, saveUserSettings, renameUser, changePassword } from '$lib/server/auth.js';
+import { createUser, saveUserSettings, renameUser, changePassword, setEmail } from '$lib/server/auth.js';
 import { DEFAULT_SETTINGS } from '$lib/settings.js';
 
 export async function PUT({ request, locals }) {
@@ -12,6 +12,7 @@ export async function PUT({ request, locals }) {
 		saveUserSettings(me.id, merged);
 	}
 	if (b.name) renameUser(me.id, b.name);
+	if ('email' in b) setEmail(me.id, b.email);
 	if (b.newPassword) {
 		const err = changePassword(me.id, b.oldPassword, b.newPassword);
 		if (err) throw error(400, err);

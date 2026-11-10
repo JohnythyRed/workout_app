@@ -17,6 +17,9 @@
 			<label for="pw">Heslo</label>
 			<input id="pw" name="password" type="password" autocomplete="current-password" required />
 		</div>
+		{#if data.tailscaleLogin}
+			<p class="small muted">Tvůj Tailscale účet <b>{data.tailscaleLogin}</b> zatím není přiřazený k profilu. Přihlas se heslem a v Profilu ho přiřaď, příště tě appka pustí sama.</p>
+		{/if}
 		{#if form?.error}<p class="error">{form.error}</p>{/if}
 		<button class="primary" style="width:100%">Přihlásit</button>
 		<p class="muted small">Přihlášení si telefon zapamatuje na rok.</p>

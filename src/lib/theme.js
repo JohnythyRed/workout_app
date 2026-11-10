@@ -93,19 +93,28 @@ export function buildTheme(settings) {
 	const bgLum = (luminance(c1) + luminance(c2)) / 2;
 	const dark = settings.surface === 'dark' ? true : settings.surface === 'light' ? false : bgLum < 0.35;
 
-	const surface = dark ? hslToHex(h, 22, 12) : hslToHex(h, 35, 98);
-	const surface2 = dark ? hslToHex(h, 20, 18) : hslToHex(h, 30, 93);
-	const text = dark ? hslToHex(h, 15, 95) : hslToHex(h, 25, 12);
+	const surface = dark ? hslToHex(h, 24, 11) : hslToHex(h, 40, 98);
+	const surface2 = dark ? hslToHex(h, 20, 17) : hslToHex(h, 32, 93);
+	const text = dark ? hslToHex(h, 15, 96) : hslToHex(h, 28, 11);
 	const muted = ensureContrast(dark ? hslToHex(h, 12, 70) : hslToHex(h, 12, 38), surface, 4.6);
 	const accent = ensureContrast(c1, surface, 3.2);
-	const accentText = bestText(accent);
-	const accentSoft = mix(accent, surface, dark ? 0.75 : 0.85);
+	// Druhá barva pro přechody na tlačítkách: z gradientu, jinak posunutý odstín
+	const [ah, as, al] = rgbToHsl(hexToRgb(accent));
+	const accent2 = ensureContrast(settings.gradient ? settings.color2 || accent : hslToHex((ah + 28) % 360, Math.min(100, as + 5), al), surface, 3.2);
+	const accentText = bestText(accent, accent2);
+	// Text na tlačítku musí být čitelný na obou koncích přechodu
+	const accentFixed = ensureContrast(accent, accentText, 4.5);
+	const accent2Fixed = ensureContrast(accent2, accentText, 4.5);
+	const accentSoft = mix(accent, surface, dark ? 0.78 : 0.86);
 	const accentSoftText = ensureContrast(accent, accentSoft, 4.6);
-	const border = mix(text, surface, 0.82);
+	const border = mix(text, surface, dark ? 0.86 : 0.84);
 	const onBg = bestText(c1, c2);
+	const [r, g, b] = hexToRgb(accent);
 	const background = settings.gradient
 		? `linear-gradient(${settings.gradientDir || 'to bottom'}, ${c1}, ${c2})`
-		: `linear-gradient(to bottom, ${c1}, ${mix(c1, dark ? '#000000' : '#ffffff', 0.25)})`;
+		: `linear-gradient(160deg, ${c1}, ${mix(c1, dark ? '#000000' : '#ffffff', 0.35)})`;
+	const [sr, sg, sb] = hexToRgb(surface);
+	const [s2r, s2g, s2b] = hexToRgb(surface2);
 
 	return {
 		'--bg': background,
@@ -117,6 +126,14 @@ export function buildTheme(settings) {
 		'--text': text,
 		'--muted': muted,
 		'--accent': accent,
+		'--accent-2': accent2,
+		'--accent-grad': `linear-gradient(135deg, ${accentFixed}, ${accent2Fixed})`,
+		'--accent-btn': accentFixed,
+		'--glow': `rgba(${r},${g},${b},.38)`,
+		'--glass': `rgba(${sr},${sg},${sb},${dark ? 0.8 : 0.84})`,
+		'--glass-2': `rgba(${s2r},${s2g},${s2b},${dark ? 0.72 : 0.8})`,
+		'--blob-a': settings.gradient ? settings.color2 || c1 : mix(c1, '#ffffff', 0.35),
+		'--blob-b': mix(c1, dark ? '#000000' : '#ffffff', 0.5),
 		'--accent-text': accentText,
 		'--accent-soft': accentSoft,
 		'--accent-soft-text': accentSoftText,

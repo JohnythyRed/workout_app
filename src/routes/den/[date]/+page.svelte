@@ -29,7 +29,7 @@
 
 <div class="page-head">
 	<button class="small icon" onclick={() => goto(`/den/${addDays(data.date, -1)}`)} aria-label="Předchozí den"><Icon name="left" size={18} /></button>
-	<h1 class="on-bg" style="text-align:center">{fmtDate(data.date)}</h1>
+	<h1 class="on-bg" style="text-align:center;font-size:1.6rem">{fmtDate(data.date)}</h1>
 	<button class="small icon" onclick={() => goto(`/den/${addDays(data.date, 1)}`)} aria-label="Další den"><Icon name="right" size={18} /></button>
 </div>
 
@@ -39,9 +39,9 @@
 			<span class="dot" style="background:{w.user_ids.length > 1 ? 'var(--accent)' : colors[w.user_ids[0]]}"></span>
 			<b>{w.time || 'Bez času'}</b>
 			<span class="tag">{who(w)}</span>
-			{#if w.series_id}<span class="tag">🔁 opakuje se</span>{/if}
+			{#if w.plan_id}<span class="tag"><Icon name="repeat" size={13} /> každý týden</span>{/if}
 		</div>
-		<h2 style="margin-top:6px">{w.title || w.groups.map((g) => g.name).join(', ') || 'Trénink'}</h2>
+		<h2 class="wtitle">{w.title || w.groups.map((g) => g.name).join(', ') || 'Trénink'}</h2>
 		{#if w.title && w.groups.length}<p class="muted small">{w.groups.map((g) => g.name).join(', ')}</p>{/if}
 		{#if w.notes}<p class="small">{w.notes}</p>{/if}
 		<Progress done={w.progress.done} total={w.progress.total} label />
@@ -59,8 +59,8 @@
 		{#if deleting === w.id}
 			<div class="row" style="margin-top:8px">
 				<span class="grow small">Smazat trénink?</span>
-				<button class="small danger" onclick={() => remove(w, 'one')}>{w.series_id ? 'Jen tento' : 'Smazat'}</button>
-				{#if w.series_id}<button class="small danger" onclick={() => remove(w, 'future')}>Tento a další</button>{/if}
+				<button class="small danger" onclick={() => remove(w, 'one')}>{w.plan_id ? 'Jen tento' : 'Smazat'}</button>
+				{#if w.plan_id}<button class="small danger" onclick={() => remove(w, 'future')}>Ukončit opakování</button>{/if}
 				<button class="small" onclick={() => (deleting = null)}>Zpět</button>
 			</div>
 		{/if}
@@ -77,4 +77,8 @@
 	</div>
 {/if}
 
-<a class="btn primary" href="/trenink/novy?date={data.date}" style="width:100%"><Icon name="plus" size={18} /> Naplánovat trénink</a>
+<a class="btn primary block big" href="/trenink/novy?date={data.date}"><Icon name="plus" size={18} /> Přidat trénink na tento den</a>
+
+<style>
+	.wtitle { margin: 8px 0 4px; font-size: 1.6rem; }
+</style>

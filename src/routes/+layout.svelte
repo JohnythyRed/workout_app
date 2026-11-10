@@ -7,10 +7,15 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import RestTimer from '$lib/components/RestTimer.svelte';
 	import Dialog from '$lib/components/Dialog.svelte';
+	import Confetti from '$lib/components/Confetti.svelte';
 	import { DEMO } from '$lib/demo-flag.js';
 	import { invalidateAll, goto } from '$app/navigation';
 	import { askConfirm } from '$lib/ui.svelte.js';
 	import { onMount } from 'svelte';
+	import { crossfade, fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+
+	const [send, receive] = crossfade({ duration: 350, easing: cubicOut });
 
 	let { data, children } = $props();
 	const settings = $derived(data.user?.settings ?? DEFAULT_SETTINGS);
@@ -51,7 +56,7 @@
 </svelte:head>
 
 <div class="app-bg"></div>
-<div class="app">
+<div class="app" class:has-timer={!!ui.timer}>
 	{#if DEMO && data.user}
 		<div class="demo-bar">
 			<span class="small">Ukázka · cvičí:</span>
@@ -63,27 +68,36 @@
 	{/if}
 	<main>
 		<!-- Při změně uživatele stránku znovu vytvořit (formuláře drží vlastní stav) -->
-		{#key data.user?.id}
-			{@render children()}
+		{#key `${data.user?.id}|${page.url.pathname}`}
+			<div class="enter">
+				{@render children()}
+			</div>
 		{/key}
 	</main>
 	{#if data.user}
 		<nav class="nav">
 			{#each NAV as [href, icon, label]}
-				<a {href} class:on={active(href)}><Icon name={icon} />{label}</a>
+				<a {href} class:on={active(href)} aria-current={active(href) ? 'page' : undefined}>
+					{#if active(href)}<span class="pill" in:receive={{ key: 'pill' }} out:send={{ key: 'pill' }}></span>{/if}
+					<Icon name={icon} />{label}
+				</a>
 			{/each}
 		</nav>
 	{/if}
 	<RestTimer />
 	<Dialog />
-	{#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}
+	<div class="toast-wrap" aria-live="polite">
+		{#if ui.toast}<div class="toast" role="status" transition:fly={{ y: -30, duration: 300 }}>{ui.toast}</div>{/if}
+	</div>
+	<Confetti />
 </div>
 
 <style>
 	.demo-bar {
 		display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 		padding: 6px max(12px, env(safe-area-inset-left, 0px)) 6px max(12px, env(safe-area-inset-right, 0px));
-		background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border);
+		background: var(--glass); color: var(--text); border-bottom: 1px solid var(--border);
+		-webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
 	}
 	.demo-bar .ghost { margin-left: auto; min-height: 32px; }
 </style>

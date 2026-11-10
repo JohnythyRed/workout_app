@@ -13,7 +13,14 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.cpSync(path.join(ROOT, 'src'), path.join(OUT, 'src'), { recursive: true });
 fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(OUT, 'package.json'));
-fs.copyFileSync(path.join(ROOT, 'vite.config.js'), path.join(OUT, 'vite.config.js'));
+// Písma a obrázky vložit přímo do HTML (Artifact nesmí načítat soubory odjinud)
+fs.writeFileSync(
+	path.join(OUT, 'vite.config.js'),
+	`import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
+export default defineConfig({ plugins: [sveltekit()], build: { assetsInlineLimit: () => true } });
+`
+);
 fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(OUT, 'node_modules'));
 
 fs.writeFileSync(

@@ -4,9 +4,12 @@ services:
     container_name: cviceni
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Jen pro server samotný – zvenku je appka dostupná výhradně přes Tailscale
+      # (sudo tailscale serve --bg 3000). Díky tomu jde bezpečně přihlašovat podle Tailscale účtu.
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./data:/data          # databáze, nahraná videa/obrázky a zálohy
     environment:
       TZ: Europe/Prague
+      TRUST_TAILSCALE_HEADERS: "1"   # automatické přihlášení podle Tailscale účtu
       BACKUP_KEEP: 12         # kolik týdenních záloh držet

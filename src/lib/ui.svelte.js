@@ -94,3 +94,15 @@ export function closeDialog(result) {
 	dialog.current = null;
 	d?.resolve(result);
 }
+
+// Oslava (konfety) a hmatová odezva
+export const party = $state({ n: 0 });
+export function celebrate() {
+	party.n++;
+	haptic([30, 40, 60]);
+}
+export function haptic(pattern = 12) {
+	try {
+		navigator.vibrate?.(pattern);
+	} catch {}
+}

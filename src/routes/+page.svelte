@@ -1,8 +1,9 @@
 <script>
-	import { fmtDate } from '$lib/dates.js';
+	import { fmtDate, addDays, DAY_NAMES } from '$lib/dates.js';
 	import { userColors } from '$lib/markers.js';
 	import Icon from '$lib/components/Icon.svelte';
-	import Progress from '$lib/components/Progress.svelte';
+	import Ring from '$lib/components/Ring.svelte';
+	import CountUp from '$lib/components/CountUp.svelte';
 
 	let { data } = $props();
 	const me = $derived(data.user.id);
@@ -13,67 +14,154 @@
 	const label = (w) => w.title || w.groups.map((g) => g.name).join(', ') || 'Trénink';
 	const hour = new Date().getHours();
 	const greet = hour < 10 ? 'Dobré ráno' : hour < 18 ? 'Ahoj' : 'Dobrý večer';
+
+	const days = $derived(
+		Array.from({ length: 7 }, (_, i) => {
+			const date = addDays(data.weekStart, i);
+			const ws = data.week.filter((w) => w.date === date && w.user_ids.includes(me));
+			const done = ws.reduce((s, w) => s + (w.progress[me]?.done || 0), 0);
+			const total = ws.reduce((s, w) => s + (w.progress[me]?.total || 0), 0);
+			return { date, i, has: ws.length > 0, done, total };
+		})
+	);
 </script>
 
-<div class="page-head"><h1 class="on-bg">{greet}, {data.user.name} 👋</h1></div>
+<header class="hello on-bg">
+	<div class="eyebrow on-bg">{fmtDate(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+	<h1>{greet}, {data.user.name}</h1>
+</header>
 
-<div class="stats">
-	<div class="card tight stat"><div class="big">🔥 {data.stats.streak}</div><div class="small muted">týdnů v řadě</div></div>
-	<div class="card tight stat"><div class="big">{data.stats.week.done}/{data.stats.week.planned}</div><div class="small muted">tento týden</div></div>
-	<div class="card tight stat"><div class="big">{data.stats.month}</div><div class="small muted">tento měsíc</div></div>
-</div>
+<section class="card week" aria-label="Tento týden">
+	{#each days as d}
+		<a class="day" class:today={d.date === data.today} class:past={d.date < data.today} href="/den/{d.date}">
+			<span class="dn">{DAY_NAMES[d.i]}</span>
+			{#if d.has}
+				<Ring value={d.done} max={d.total} size={38} stroke={4}>
+					<span class="num dnum">{Number(d.date.slice(8))}</span>
+				</Ring>
+			{:else}
+				<span class="free num">{Number(d.date.slice(8))}</span>
+			{/if}
+		</a>
+	{/each}
+</section>
 
-<h2 class="on-bg">Dnes · {fmtDate(data.today, { day: 'numeric', month: 'long' })}</h2>
 {#each mineToday as w (w.id)}
-	<a class="card wo" href="/trenink/{w.id}">
-		<div class="row">
-			<b>{w.time || ''}</b>
-			<span class="grow"><b>{label(w)}</b></span>
-			{#if w.user_ids.length > 1}<span class="tag">spolu</span>{/if}
+	{@const p = w.progress[me] || { done: 0, total: 0 }}
+	<a class="card today-card" href="/trenink/{w.id}">
+		<div class="tc-top">
+			<Ring value={p.done} max={p.total} size={78} stroke={8}>
+				<span class="num pct">{p.total ? Math.round((p.done / p.total) * 100) : 0}<small>%</small></span>
+			</Ring>
+			<div class="grow">
+				<div class="eyebrow">Dnes{w.time ? ` v ${w.time}` : ''}{w.user_ids.length > 1 ? ' · spolu' : ''}</div>
+				<h2 class="tc-title">{label(w)}</h2>
+				{#if w.title && w.groups.length}<div class="small muted">{w.groups.map((g) => g.name).join(' · ')}</div>{/if}
+			</div>
 		</div>
-		{#if w.title && w.groups.length}<div class="small muted">{w.groups.map((g) => g.name).join(', ')}</div>{/if}
-		<div style="margin:8px 0"><Progress done={w.progress[me]?.done} total={w.progress[me]?.total} label /></div>
-		<span class="btn primary" style="width:100%"><Icon name="play" size={18} /> {w.progress[me]?.done ? 'Pokračovat' : 'Začít trénink'}</span>
+		<span class="btn primary big block">
+			<Icon name="play" size={20} />
+			{p.done === 0 ? 'Začít trénink' : p.done === p.total ? 'Hotovo, zobrazit' : `Pokračovat (${p.done}/${p.total})`}
+		</span>
 	</a>
 {:else}
-	<div class="card empty">
-		Dnes máš volno 😌
-		<div style="margin-top:10px"><a class="btn soft" href="/trenink/novy?date={data.today}"><Icon name="plus" size={18} /> Naplánovat trénink na dnes</a></div>
-	</div>
+	<section class="card rest">
+		<div class="rest-emoji">🧘</div>
+		<div class="grow">
+			<h2>Dnes volno</h2>
+			<p class="muted small" style="margin:0 0 10px">Regenerace je taky trénink. Nebo si dej něco navíc:</p>
+			<a class="btn soft small" href="/trenink/novy?date={data.today}"><Icon name="plus" size={16} /> Jednorázový trénink</a>
+		</div>
+	</section>
 {/each}
 
 {#each othersToday as w}
-	<div class="card tight small"><span class="dot" style="background:{colors[w.user_ids[0]]}"></span> {w.user_ids.map(nameOf).join(' + ')} dnes cvičí {w.time ? `v ${w.time}` : ''} – {label(w)}</div>
+	<div class="card tight partner small">
+		<span class="dot" style="background:{colors[w.user_ids[0]]}"></span>
+		<span><b>{w.user_ids.map(nameOf).join(' + ')}</b> dnes cvičí {w.time ? `v ${w.time}` : ''} · {label(w)}</span>
+	</div>
 {/each}
 
+<section class="stats">
+	<div class="card tight stat">
+		<div class="big"><span class="flame">🔥</span><CountUp value={data.stats.streak} /></div>
+		<div class="eyebrow">týdnů v řadě</div>
+	</div>
+	<div class="card tight stat">
+		<div class="big"><CountUp value={data.stats.week.done} /><span class="of">/{data.stats.week.planned}</span></div>
+		<div class="eyebrow">tento týden</div>
+	</div>
+	<div class="card tight stat">
+		<div class="big"><CountUp value={data.stats.month} /></div>
+		<div class="eyebrow">tento měsíc</div>
+	</div>
+</section>
+
 {#if data.next.length}
-	<h2 class="on-bg" style="margin-top:16px">Další tréninky</h2>
-	<div class="card">
+	<section class="card">
+		<h2>Další tréninky</h2>
 		<ul class="list">
 			{#each data.next as w}
 				<li>
-					<a class="row nolink" href="/den/{w.date}">
-						<span class="grow"><b>{fmtDate(w.date, { weekday: 'short', day: 'numeric', month: 'numeric' })}</b> {w.time || ''} · {label(w)}</span>
-						{#if w.user_ids.length > 1}<span class="tag">spolu</span>{/if}
+					<a class="next" href="/den/{w.date}">
+						<span class="date-badge">
+							<span class="eyebrow">{fmtDate(w.date, { weekday: 'short' })}</span>
+							<span class="num">{Number(w.date.slice(8))}.</span>
+						</span>
+						<span class="grow">
+							<b>{label(w)}</b><br />
+							<span class="small muted">{w.time || ''}{w.user_ids.length > 1 ? ' · spolu' : ''}{w.plan_id ? ' · každý týden' : ''}</span>
+						</span>
 						<Icon name="right" size={18} />
 					</a>
 				</li>
 			{/each}
 		</ul>
-	</div>
+	</section>
 {/if}
 
-<div class="quick">
-	<a class="card tight nolink" href="/sablony"><Icon name="list" /> Šablony tréninků</a>
-	<a class="card tight nolink" href="/telo"><Icon name="chart" /> Váha a míry</a>
-</div>
+<nav class="quick" aria-label="Rychlé odkazy">
+	<a class="card tight" href="/rozvrh"><Icon name="week" /> <span>Týdenní rozvrh</span></a>
+	<a class="card tight" href="/sablony"><Icon name="list" /> <span>Šablony</span></a>
+	<a class="card tight" href="/telo"><Icon name="chart" /> <span>Váha a míry</span></a>
+</nav>
 
 <style>
-	.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-	.stat { text-align: center; margin-bottom: 12px; }
-	.big { font-size: 1.5rem; font-weight: 800; }
-	.wo { display: block; color: var(--text); text-decoration: none; }
-	.nolink { color: var(--text); text-decoration: none; }
-	.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-	.quick a { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+	.hello { margin: 8px 2px 16px; }
+	.hello h1 { font-size: 2.5rem; margin: 2px 0 0; }
+	.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding: 10px 6px; }
+	.day { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text); text-decoration: none; padding: 4px 0; border-radius: 14px; }
+	.day.today { background: var(--accent-soft); }
+	.day.today .dn { color: var(--accent-soft-text); }
+	.day.past .free { opacity: .5; }
+	.dn { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+	.dnum { font-size: 1rem; }
+	.free { width: 38px; height: 38px; display: grid; place-items: center; font-size: 1rem; color: var(--muted); }
+
+	.today-card { display: flex; flex-direction: column; gap: 16px; color: var(--text); text-decoration: none; border: 1px solid var(--glow); transition: transform .2s var(--ease); }
+	.today-card:active { transform: scale(.985); }
+	.tc-top { display: flex; gap: 16px; align-items: center; }
+	.tc-title { margin: 2px 0; font-size: 1.7rem; }
+	.pct { font-size: 1.5rem; }
+	.pct small { font-size: .8rem; }
+
+	.rest { display: flex; gap: 14px; align-items: flex-start; }
+	.rest-emoji { font-size: 2.4rem; line-height: 1; }
+	.rest h2 { margin-bottom: 4px; }
+	.partner { display: flex; gap: 10px; align-items: center; }
+
+	.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+	.stat { text-align: center; margin-bottom: 14px; }
+	.big { font-family: var(--font-display); font-weight: 800; font-size: 2.2rem; line-height: 1; }
+	.big .of { font-size: 1.2rem; color: var(--muted); }
+	.flame { font-size: 1.4rem; vertical-align: 4px; margin-right: 2px; }
+
+	.next { display: flex; gap: 12px; align-items: center; color: var(--text); text-decoration: none; }
+	.date-badge { width: 48px; display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 12px; background: var(--accent-soft); color: var(--accent-soft-text); }
+	.date-badge .eyebrow { color: inherit; font-size: .62rem; }
+	.date-badge .num { font-size: 1.3rem; line-height: 1; }
+
+	.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+	.quick a { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--text); text-decoration: none; font-weight: 650; font-size: .85rem; margin: 0; }
+	.quick a :global(svg) { color: var(--accent); }
 </style>

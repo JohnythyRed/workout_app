@@ -11,6 +11,12 @@
 	let { data } = $props();
 	let s = $state(structuredClone(data.user.settings));
 	let name = $state(data.user.name);
+	let email = $state(data.user.email ?? '');
+	async function saveEmail(v = email) {
+		email = v;
+		await api('PUT', '/api/profile', { email: v || null });
+		toast(v ? 'Tailscale účet přiřazen ✓' : 'Přiřazení zrušeno');
+	}
 
 	// Automatické ukládání nastavení
 	let t;
@@ -100,7 +106,19 @@
 	<div>
 		<div class="card">
 			<h2>Jméno</h2>
-			<div class="row"><input class="grow" bind:value={name} /><button onclick={saveName}>Uložit</button></div>
+			<div class="row"><input class="grow" bind:value={name} aria-label="Jméno" /><button onclick={saveName}>Uložit</button></div>
+			{#if !DEMO}
+				<div class="hr"></div>
+				<h3>Automatické přihlášení (Tailscale)</h3>
+				<p class="small muted" style="margin-top:0">E-mail účtu, kterým je tvůj telefon přihlášený v Tailscale. Appka tě pak pozná a přihlásí sama.</p>
+				{#if data.tailscaleLogin && data.tailscaleLogin.toLowerCase() !== (data.user.email || '').toLowerCase()}
+					<button class="soft block" style="margin-bottom:8px" onclick={() => saveEmail(data.tailscaleLogin)}>Použít {data.tailscaleLogin}</button>
+				{/if}
+				<div class="row">
+					<input class="grow" type="email" placeholder="např. jmeno@gmail.com" bind:value={email} aria-label="E-mail Tailscale účtu" />
+					<button onclick={() => saveEmail()}>Uložit</button>
+				</div>
+			{/if}
 		</div>
 
 		<div class="card">

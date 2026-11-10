@@ -52,7 +52,7 @@
 </script>
 
 <div class="page-head">
-	<a class="btn small" href="/cviky"><Icon name="left" size={18} /></a>
+	<a class="btn icon small" href="/cviky" aria-label="Zpět"><Icon name="left" size={20} /></a>
 	<h1 class="on-bg">{ex.name}</h1>
 	<a class="btn small" href="/cviky/{ex.id}/upravit"><Icon name="edit" size={18} /> Upravit</a>
 </div>
@@ -76,10 +76,10 @@
 		{#if ex.kind !== 'time'}
 			<div class="card">
 				<h2>Moje cíle a maxima</h2>
-				<div class="row">
-					<div class="grow field"><label for="rm">Max na 1 opakování (kg)</label><input id="rm" type="number" inputmode="decimal" step="0.5" bind:value={one_rm} placeholder={bestE1rm ? `odhad ${roundTo(bestE1rm, step)}` : ''} /></div>
-					<div class="grow field"><label for="tw">Cílová váha (kg)</label><input id="tw" type="number" inputmode="decimal" step="0.5" bind:value={target_weight} /></div>
-					<div class="grow field"><label for="tr">Cílová opakování</label><input id="tr" type="number" inputmode="numeric" bind:value={target_reps} /></div>
+				<div class="fields">
+					<div class="field"><label for="rm">Max na 1 opak. (kg)</label><input id="rm" type="number" inputmode="decimal" step="0.5" bind:value={one_rm} placeholder={bestE1rm ? `≈ ${roundTo(bestE1rm, step)}` : ''} /></div>
+					<div class="field"><label for="tw">Cílová váha (kg)</label><input id="tw" type="number" inputmode="decimal" step="0.5" bind:value={target_weight} /></div>
+					<div class="field"><label for="tr">Cílová opakování</label><input id="tr" type="number" inputmode="numeric" bind:value={target_reps} /></div>
 				</div>
 				<div class="field"><label for="nt">Moje poznámka</label><input id="nt" bind:value={notes} placeholder="např. nastavení sedačky 4" /></div>
 				<button class="primary" onclick={saveMine}>Uložit</button>
@@ -92,7 +92,7 @@
 					{#if target_weight}
 						<li>
 							Nejvyšší odcvičená váha: <b>{fmtKg(bestWeight)}</b>
-							{#if toTarget != null}· do cíle zbývá <b>{fmtKg(toTarget)}</b>{/if}
+							{#if toTarget === 0}· <b>cíl splněn 🎉</b> Zkus si nastavit vyšší.{:else if toTarget != null}· do cíle zbývá <b>{fmtKg(toTarget)}</b>{/if}
 							<div class="progress" style="margin-top:6px" class:done={targetPct >= 100}><div style="width:{targetPct}%"></div></div>
 						</li>
 					{/if}

@@ -4,6 +4,7 @@
 	import { userColors } from '$lib/markers.js';
 	import BarChart from '$lib/components/BarChart.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import CountUp from '$lib/components/CountUp.svelte';
 
 	let { data } = $props();
 	const s = $derived(data.stats);
@@ -28,10 +29,10 @@
 </div>
 
 <div class="stats">
-	<div class="card tight stat"><div class="big">🔥 {s.streak}</div><div class="small muted">týdnů v řadě</div></div>
-	<div class="card tight stat"><div class="big">{s.month}</div><div class="small muted">tréninků v měsíci</div></div>
-	<div class="card tight stat"><div class="big">{s.year}</div><div class="small muted">tréninků v roce</div></div>
-	<div class="card tight stat"><div class="big">{s.total}</div><div class="small muted">celkem</div></div>
+	<div class="card tight stat"><div class="big">🔥<CountUp value={s.streak} /></div><div class="eyebrow">týdnů v řadě</div></div>
+	<div class="card tight stat"><div class="big"><CountUp value={s.month} /></div><div class="eyebrow">tréninků v měsíci</div></div>
+	<div class="card tight stat"><div class="big"><CountUp value={s.year} /></div><div class="eyebrow">tréninků v roce</div></div>
+	<div class="card tight stat"><div class="big"><CountUp value={s.total} /></div><div class="eyebrow">celkem</div></div>
 </div>
 
 <div class="grid2">
@@ -73,7 +74,7 @@
 		<div class="card">
 			<h2>🏆 Osobní rekordy</h2>
 			{#if data.records.length}
-				<table>
+				<div class="table-wrap"><table>
 					<thead><tr><th>Cvik</th><th>Max</th><th>1RM ≈</th></tr></thead>
 					<tbody>
 						{#each data.records as r}
@@ -88,7 +89,7 @@
 							</tr>
 						{/each}
 					</tbody>
-				</table>
+				</table></div>
 			{:else}
 				<p class="muted">Rekordy se objeví po prvních odcvičených cvicích.</p>
 			{/if}
@@ -100,7 +101,7 @@
 	.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 	@media (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }
 	.stat { text-align: center; }
-	.big { font-size: 1.5rem; font-weight: 800; }
+	.big { font-family: var(--font-display); font-size: 2.2rem; font-weight: 800; line-height: 1.1; }
 	.cmp { margin-bottom: 10px; }
 	.grp { padding: 3px 0; }
 	.old { color: var(--danger); font-weight: 600; }

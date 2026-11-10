@@ -3,10 +3,11 @@ import { db } from '$lib/server/db.js';
 import { createSession, verifyPassword, userCount } from '$lib/server/auth.js';
 
 export function load({ locals }) {
+	const tailscaleLogin = locals.tailscaleLogin;
 	if (locals.user) throw redirect(303, '/');
 	if (userCount() === 0) throw redirect(303, '/setup');
 	const users = db.prepare('SELECT username, name FROM users ORDER BY id').all();
-	return { users };
+	return { users, tailscaleLogin };
 }
 
 export const actions = {

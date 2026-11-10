@@ -42,3 +42,10 @@ export function renameUser(userId, name) {
 export function changePassword() {
 	return null;
 }
+
+export function setEmail(userId, email) {
+	S.users.find((u) => u.id === userId).email = email || null;
+	persist();
+}
+
+export const findUserByEmail = () => null;

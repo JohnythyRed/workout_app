@@ -163,6 +163,23 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	keys TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS weekly_plans (
+	id INTEGER PRIMARY KEY,
+	weekday INTEGER NOT NULL,      -- 0 = pondělí … 6 = neděle
+	time TEXT,
+	title TEXT NOT NULL DEFAULT '',
+	notes TEXT NOT NULL DEFAULT '',
+	user_ids TEXT NOT NULL DEFAULT '[]',
+	group_ids TEXT NOT NULL DEFAULT '[]',
+	exercises TEXT NOT NULL DEFAULT '[]',
+	start_date TEXT NOT NULL,
+	created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS plan_skips (
+	plan_id INTEGER NOT NULL REFERENCES weekly_plans(id) ON DELETE CASCADE,
+	date TEXT NOT NULL,
+	PRIMARY KEY (plan_id, date)
+);
 CREATE TABLE IF NOT EXISTS kv (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -170,6 +187,14 @@ CREATE TABLE IF NOT EXISTS kv (
 `;
 
 db.exec(SCHEMA);
+
+// Jednoduché migrace pro starší databáze
+function addColumn(table, column, def) {
+	const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+	if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+}
+addColumn('workouts', 'plan_id', 'INTEGER REFERENCES weekly_plans(id) ON DELETE SET NULL');
+addColumn('users', 'email', 'TEXT');
 
 const seeded = db.prepare(`SELECT value FROM kv WHERE key = 'seeded'`).get();
 if (!seeded) {

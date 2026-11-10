@@ -195,28 +195,14 @@ function writeWorkoutChildren(id, data) {
 }
 
 export function createWorkout(data, createdBy) {
-	let dates = [data.date];
-	let seriesId = null;
-	if (data.repeat?.until && data.repeat.weekdays?.length) {
-		seriesId = crypto.randomUUID?.() ?? String(Math.random());
-		dates = [];
-		let d = data.date;
-		let guard = 0;
-		while (d <= data.repeat.until && guard++ < 800) {
-			if (data.repeat.weekdays.includes(weekdayIndex(d))) dates.push(d);
-			d = addDays(d, 1);
-		}
-		if (!dates.length) dates = [data.date];
-	}
-	return dates.map((date) => {
-		const id = insert('workouts', { date, time: data.time || null, title: data.title || '', notes: data.notes || '', series_id: seriesId, created_by: createdBy }).id;
-		writeWorkoutChildren(id, { ...data, exercises: (data.exercises || []).map(({ id: _, ...e }) => e) });
-		return id;
-	});
+	const id = insert('workouts', { date: data.date, time: data.time || null, title: data.title || '', notes: data.notes || '', series_id: null, plan_id: data.plan_id ?? null, created_by: createdBy }).id;
+	writeWorkoutChildren(id, { ...data, exercises: (data.exercises || []).map(({ id: _, ...e }) => e) });
+	return [id];
 }
 
 export function updateWorkout(id, data) {
 	const w = S.workouts.find((x) => x.id === id);
+	if (w.plan_id && w.date !== data.date) skipPlanDate(w.plan_id, w.date);
 	Object.assign(w, { date: data.date, time: data.time || null, title: data.title || '', notes: data.notes || '' });
 	writeWorkoutChildren(id, data);
 	const weIds = new Set(S.workout_exercises.filter((r) => r.workout_id === id).map((r) => r.id));
@@ -236,14 +222,21 @@ function dropWorkouts(ids) {
 export function deleteWorkout(id, scope = 'one') {
 	const w = S.workouts.find((x) => x.id === id);
 	if (!w) return;
-	if (scope === 'future' && w.series_id) dropWorkouts(new Set(S.workouts.filter((x) => x.series_id === w.series_id && x.date >= w.date).map((x) => x.id)));
-	else dropWorkouts(new Set([id]));
+	if (scope === 'future' && w.plan_id) {
+		removeFuturePlanWorkouts(w.plan_id, w.date);
+		dropWorkouts(new Set([id]));
+		for (const x of S.workouts) if (x.plan_id === w.plan_id) x.plan_id = null;
+		remove('weekly_plans', (r) => r.id === w.plan_id);
+		return;
+	}
+	if (w.plan_id) skipPlanDate(w.plan_id, w.date);
+	dropWorkouts(new Set([id]));
 }
 
 export function copyWorkout(id, date) {
 	const w = getWorkout(id);
 	if (!w) return null;
-	return createWorkout({ ...w, date, repeat: null }, w.created_by)[0];
+	return createWorkout({ ...w, date, plan_id: null }, w.created_by)[0];
 }
 
 /* ───────────── Záznamy výkonu ───────────── */
@@ -465,4 +458,87 @@ export function taxonomyOp(b) {
 	}
 	persist();
 	return true;
+}
+
+/* ───────────── Týdenní rozvrh ───────────── */
+
+const PLAN_WEEKS = 8;
+
+function parsePlan(p) {
+	if (!p) return null;
+	const exercises = JSON.parse(p.exercises || '[]')
+		.map((e) => {
+			const ex = S.exercises.find((x) => x.id === e.exercise_id);
+			return { ...e, name: ex?.name, kind: ex?.kind };
+		})
+		.filter((e) => e.name);
+	return { ...p, user_ids: JSON.parse(p.user_ids || '[]'), group_ids: JSON.parse(p.group_ids || '[]'), exercises };
+}
+
+export function listPlans() {
+	return [...S.weekly_plans].sort((a, b) => a.weekday - b.weekday || (a.time || '').localeCompare(b.time || '')).map(parsePlan);
+}
+
+export function getPlan(id) {
+	return parsePlan(S.weekly_plans.find((p) => p.id === id));
+}
+
+function skipPlanDate(planId, date) {
+	if (!S.plan_skips.some((s) => s.plan_id === planId && s.date === date)) insert('plan_skips', { plan_id: planId, date });
+}
+
+function removeFuturePlanWorkouts(planId, from) {
+	const ids = new Set();
+	for (const w of S.workouts.filter((x) => x.plan_id === planId && x.date >= from)) {
+		const weIds = new Set(S.workout_exercises.filter((we) => we.workout_id === w.id).map((we) => we.id));
+		if (!S.exercise_logs.some((l) => weIds.has(l.workout_exercise_id))) ids.add(w.id);
+	}
+	if (ids.size) dropWorkouts(ids);
+}
+
+export function savePlan(data, id = null, userId = null) {
+	const fields = {
+		weekday: Math.max(0, Math.min(6, Number(data.weekday) || 0)),
+		time: data.time || null,
+		title: data.title || '',
+		notes: data.notes || '',
+		user_ids: JSON.stringify(data.user_ids || []),
+		group_ids: JSON.stringify(data.group_ids || []),
+		exercises: JSON.stringify(
+			(data.exercises || []).map((e) => ({
+				exercise_id: e.exercise_id, user_id: e.user_id || null, sets: int(e.sets) ?? 3, reps_min: int(e.reps_min),
+				reps_max: int(e.reps_max), duration: int(e.duration), superset: int(e.superset)
+			}))
+		)
+	};
+	if (id) {
+		Object.assign(S.weekly_plans.find((p) => p.id === id), fields);
+		removeFuturePlanWorkouts(id, today());
+	} else {
+		id = insert('weekly_plans', { ...fields, start_date: data.start_date || today(), created_by: userId }).id;
+	}
+	ensurePlans();
+	persist();
+	return id;
+}
+
+export function deletePlan(id) {
+	removeFuturePlanWorkouts(id, today());
+	for (const w of S.workouts) if (w.plan_id === id) w.plan_id = null;
+	remove('weekly_plans', (r) => r.id === id);
+	remove('plan_skips', (r) => r.plan_id === id);
+}
+
+export function ensurePlans() {
+	const t = today();
+	const horizon = addDays(t, PLAN_WEEKS * 7 - 1);
+	for (const p of listPlans()) {
+		let d = p.start_date > t ? p.start_date : t;
+		while (weekdayIndex(d) !== p.weekday) d = addDays(d, 1);
+		for (; d <= horizon; d = addDays(d, 7)) {
+			const date = d;
+			if (S.workouts.some((w) => w.plan_id === p.id && w.date === date) || S.plan_skips.some((s) => s.plan_id === p.id && s.date === date)) continue;
+			createWorkout({ ...p, date, plan_id: p.id }, p.created_by);
+		}
+	}
 }

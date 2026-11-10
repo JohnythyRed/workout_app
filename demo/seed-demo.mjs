@@ -112,19 +112,25 @@ const SCHEDULE = [
 	[3, 'push', [jid, tid], '18:00']
 ];
 
+// Týdenní rozvrh (od dneška dál ho appka doplňuje sama) + historie posledních 5 týdnů
+const planIds = {};
+for (const [wd, plan, who, time] of SCHEDULE) {
+	const r = await J('POST', '/api/plans', { weekday: wd, time, ...PLANS[plan], user_ids: who, start_date: TODAY });
+	planIds[wd] = r.id;
+}
 let created = [];
-for (let d = -35; d <= 13; d++) {
+for (let d = -35; d < 0; d++) {
 	const date = day(d);
 	for (const [wd, plan, who, time] of SCHEDULE) {
 		if (weekday(date) !== wd) continue;
-		const r = await J('POST', '/api/workouts', { date, time, ...PLANS[plan], user_ids: who });
+		const r = await J('POST', '/api/workouts', { date, time, ...PLANS[plan], user_ids: who, plan_id: planIds[wd] });
 		created.push({ id: r.ids[0], date, d, plan, who });
 	}
 }
-// Dnešek – vždy ať je co cvičit
-if (!created.some((c) => c.date === TODAY && c.who.length > 1)) {
-	const r = await J('POST', '/api/workouts', { date: TODAY, time: '18:00', ...PLANS.legs, user_ids: [jid, tid] });
-	created.push({ id: r.ids[0], date: TODAY, d: 0, plan: 'legs', who: [jid, tid] });
+// Dnešek – vždy ať je co cvičit (jednorázový trénink, pokud dnes rozvrh nic společného nemá)
+const todayIdx = weekday(TODAY);
+if (!SCHEDULE.some(([wd, , who]) => wd === todayIdx && who.length > 1)) {
+	await J('POST', '/api/workouts', { date: TODAY, time: '18:00', ...PLANS.legs, title: 'Nohy (navíc)', user_ids: [jid, tid] });
 }
 
 // Záznamy výkonů pro minulé tréninky
@@ -161,7 +167,7 @@ for (let k = 5; k >= 0; k--) {
 
 // Export
 const TABLES = [
-	'users', 'body_areas', 'muscle_groups', 'equipment', 'exercises', 'exercise_groups', 'exercise_equipment', 'user_exercise',
+	'weekly_plans', 'plan_skips', 'users', 'body_areas', 'muscle_groups', 'equipment', 'exercises', 'exercise_groups', 'exercise_equipment', 'user_exercise',
 	'workouts', 'workout_users', 'workout_groups', 'workout_exercises', 'exercise_logs', 'templates', 'template_groups', 'template_exercises', 'body_metrics'
 ];
 const out = { seedToday: TODAY };

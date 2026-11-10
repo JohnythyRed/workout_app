@@ -6,7 +6,8 @@ Webová aplikace (PWA) pro společné plánování a zapisování tréninků ve 
 
 - **Dva profily**, každý s vlastním přihlášením, které si telefon pamatuje rok. Každý má vlastní barvy, nastavení, váhy a statistiky.
 - **Kalendář**: měsíční a týdenní pohled. U každého tréninku je barevně vidět, kdo cvičí (já, partner/ka, spolu), a pod dnem se postupně plní linka podle toho, kolik cviků už je odcvičeno.
-- **Plánování tréninku**: datum, čas, kdo cvičí a cílené skupiny svalů (i víc najednou). Trénink jde opakovat každý týden ve vybrané dny až do zvoleného data, kopírovat i přesunout.
+- **Týdenní rozvrh**: pravidelné tréninky (den v týdnu, čas, kdo, skupiny svalů, cviky). Appka je sama doplňuje do kalendáře na 8 týdnů dopředu. Jeden den jde vynechat nebo upravit, aniž by se změnil rozvrh.
+- **Jednorázové tréninky**: libovolný den, se skupinami svalů dle volby. Tlačítko „Doplnit cviky“ k nim samo vybere cviky z knihovny (doma / posilovna).
 - **Šablony** hotových tréninků. Trénink se dá uložit jako šablona a podle šablony naplánovat jedním kliknutím.
 - **Knihovna cviků** ve třech úrovních: oblast těla → skupina svalů → cvik. Jeden cvik může patřit do více skupin. Je předvyplněná zhruba padesáti cviky, které se dají upravit nebo smazat.
   - Typ cviku: s váhou, s vlastní vahou, nebo na čas. U jednoručních cviků se zapisuje váha jedné činky.
@@ -64,11 +65,11 @@ Aktualizace na novou verzi:
 git pull && docker compose up -d --build
 ```
 
-## Přístup mimo domácí síť: Tailscale (doporučeno)
+## Přístup přes Tailscale (doma i venku)
 
-**Pro upozornění nemusíte být k Tailscale připojení pořád.** Server posílá notifikace přes službu push v Androidu (Google), ne přes VPN. Telefon je proto dostane kdykoli, když má internet. Tailscale je potřeba jen ve chvíli, kdy appku otevíráte. Na Androidu ho stačí nechat běžet na pozadí (nastavení *Always-on VPN*), baterii skoro nežere.
+Appka je zvenku dostupná **jen přes Tailscale**. Port 3000 je navázaný na server samotný (`127.0.0.1`), takže přes IP adresu v domácí síti ji neotevřete. Díky tomu ale jde bezpečně přihlašovat automaticky podle Tailscale účtu. Když jste doma, Tailscale spojí telefon se serverem napřímo přes wifi a provoz nejde přes internet.
 
-Tailscale navíc zdarma zařídí **HTTPS adresu**. Bez ní nejde appku nainstalovat na plochu a nefungují notifikace.
+**Upozornění chodí i bez zapnutého Tailscale.** Server je posílá přes službu push v Androidu (Google), ne přes VPN. Tailscale je potřeba jen ve chvíli, kdy appku otevíráte. Na Androidu ho stačí nechat zapnutý napořád (Nastavení → Síť → VPN → Tailscale → *Vždy zapnutá VPN*). Běžný internet přes domov nejde, pokud nezapnete funkci *Exit node*.
 
 1. Nainstalujte Tailscale na server: `curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`
 2. V administraci Tailscale (DNS) zapněte **MagicDNS** a **HTTPS Certificates**.
@@ -77,10 +78,10 @@ Tailscale navíc zdarma zařídí **HTTPS adresu**. Bez ní nejde appku nainstal
    sudo tailscale serve --bg 3000
    ```
    Appka pak běží na `https://<jméno-serveru>.<váš-tailnet>.ts.net`.
-4. Na oba telefony nainstalujte appku Tailscale a přihlaste se stejným účtem, nebo partnera/ku pozvěte do svého tailnetu.
-5. V Chromu otevřete HTTPS adresu, v menu zvolte **Přidat na plochu / Nainstalovat aplikaci** a v Profilu zapněte **Upozornění**.
+4. **Každý z vás potřebuje vlastní Tailscale účet.** Partnera/ku pozvěte do své sítě jako uživatele (administrace → Users → Invite). Kdyby oba telefony byly přihlášené stejným účtem, appka by vás nerozlišila.
+5. V Chromu otevřete HTTPS adresu, v menu zvolte **Přidat na plochu / Nainstalovat aplikaci**. Poprvé se přihlaste heslem a v **Profilu** klepněte na „Použít <váš e-mail>“. Od té doby vás appka přihlásí sama. Pak v Profilu zapněte **Upozornění**.
 
-Alternativa bez VPN je **Cloudflare Tunnel**. Ten ale potřebuje vlastní doménu (asi 250 Kč ročně) a appka pak bude veřejně na internetu, chráněná jen heslem.
+Bezpečnost: zapněte dvoufázové ověření na účtu, kterým se do Tailscale přihlašujete (Google apod.). Funkci *subnet router* na serveru nezapínejte, appka ji nepotřebuje.
 
 ## Vývoj
 

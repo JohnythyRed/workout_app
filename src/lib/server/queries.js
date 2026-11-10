@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { db } from './db.js';
 import { estimate1RM } from '$lib/calc.js';
 import { addDays, today, weekStart, weekdayIndex } from '$lib/dates.js';
@@ -225,33 +224,14 @@ function writeWorkoutChildren(id, data) {
 	}
 }
 
-/**
- * Vytvoří trénink. data.repeat = { weekdays: [0..6], until: 'YYYY-MM-DD' } vytvoří sérii.
- */
+/** Vytvoří trénink (data.plan_id = vygenerováno z týdenního rozvrhu). Vrací [id]. */
 export function createWorkout(data, createdBy) {
 	return db.transaction(() => {
-		let dates = [data.date];
-		let seriesId = null;
-		if (data.repeat?.until && data.repeat.weekdays?.length) {
-			seriesId = crypto.randomUUID();
-			dates = [];
-			let d = data.date;
-			let guard = 0;
-			while (d <= data.repeat.until && guard++ < 800) {
-				if (data.repeat.weekdays.includes(weekdayIndex(d))) dates.push(d);
-				d = addDays(d, 1);
-			}
-			if (!dates.length) dates = [data.date];
-		}
-		const ids = [];
-		for (const date of dates) {
-			const id = db
-				.prepare('INSERT INTO workouts (date, time, title, notes, series_id, created_by) VALUES (?, ?, ?, ?, ?, ?)')
-				.run(date, data.time || null, data.title || '', data.notes || '', seriesId, createdBy).lastInsertRowid;
-			writeWorkoutChildren(id, { ...data, exercises: (data.exercises || []).map(({ id: _, ...e }) => e) });
-			ids.push(id);
-		}
-		return ids;
+		const id = db
+			.prepare('INSERT INTO workouts (date, time, title, notes, plan_id, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+			.run(data.date, data.time || null, data.title || '', data.notes || '', data.plan_id ?? null, createdBy).lastInsertRowid;
+		writeWorkoutChildren(id, { ...data, exercises: (data.exercises || []).map(({ id: _, ...e }) => e) });
+		return [id];
 	})();
 }
 
@@ -269,6 +249,8 @@ export function updateWorkout(id, data) {
 		if (old && (old.date !== data.date || old.time !== (data.time || null))) {
 			db.prepare('UPDATE workout_users SET notified = 0 WHERE workout_id = ?').run(id);
 		}
+		// Přesunutý trénink z rozvrhu: původní den už znovu nevytvářet
+		if (old?.plan_id && old.date !== data.date) skipPlanDate(old.plan_id, old.date);
 		db.prepare('UPDATE exercise_logs SET date = ? WHERE workout_exercise_id IN (SELECT id FROM workout_exercises WHERE workout_id = ?)').run(
 			data.date,
 			id
@@ -279,17 +261,24 @@ export function updateWorkout(id, data) {
 export function deleteWorkout(id, scope = 'one') {
 	const w = db.prepare('SELECT * FROM workouts WHERE id = ?').get(id);
 	if (!w) return;
-	if (scope === 'future' && w.series_id) {
-		db.prepare('DELETE FROM workouts WHERE series_id = ? AND date >= ?').run(w.series_id, w.date);
-	} else {
-		db.prepare('DELETE FROM workouts WHERE id = ?').run(id);
+	if (scope === 'future' && w.plan_id) {
+		// Ukončit opakování: smazat rozvrh od tohoto dne dál
+		db.transaction(() => {
+			removeFuturePlanWorkouts(w.plan_id, w.date);
+			db.prepare('DELETE FROM workouts WHERE id = ?').run(id);
+			db.prepare('UPDATE workouts SET plan_id = NULL WHERE plan_id = ?').run(w.plan_id);
+			db.prepare('DELETE FROM weekly_plans WHERE id = ?').run(w.plan_id);
+		})();
+		return;
 	}
+	if (w.plan_id) skipPlanDate(w.plan_id, w.date);
+	db.prepare('DELETE FROM workouts WHERE id = ?').run(id);
 }
 
 export function copyWorkout(id, date) {
 	const w = getWorkout(id);
 	if (!w) return null;
-	return createWorkout({ ...w, date, repeat: null }, w.created_by)[0];
+	return createWorkout({ ...w, date, plan_id: null }, w.created_by)[0];
 }
 
 /* ───────────── Záznamy výkonu ───────────── */
@@ -513,4 +502,98 @@ export function taxonomyOp(b) {
 			return false;
 	}
 	return true;
+}
+
+/* ───────────── Týdenní rozvrh ───────────── */
+
+const PLAN_WEEKS = 8; // kolik týdnů dopředu se tréninky z rozvrhu vytváří
+
+function parsePlan(p) {
+	if (!p) return null;
+	const exercises = JSON.parse(p.exercises || '[]').map((e) => {
+		const ex = db.prepare('SELECT name, kind FROM exercises WHERE id = ?').get(e.exercise_id);
+		return { ...e, name: ex?.name, kind: ex?.kind };
+	}).filter((e) => e.name);
+	return { ...p, user_ids: JSON.parse(p.user_ids || '[]'), group_ids: JSON.parse(p.group_ids || '[]'), exercises };
+}
+
+export function listPlans() {
+	return db.prepare('SELECT * FROM weekly_plans ORDER BY weekday, time').all().map(parsePlan);
+}
+
+export function getPlan(id) {
+	return parsePlan(db.prepare('SELECT * FROM weekly_plans WHERE id = ?').get(id));
+}
+
+function skipPlanDate(planId, date) {
+	db.prepare('INSERT OR IGNORE INTO plan_skips (plan_id, date) VALUES (?, ?)').run(planId, date);
+}
+
+/** Smaže budoucí tréninky z rozvrhu, ve kterých ještě nikdo nic nezapsal. */
+function removeFuturePlanWorkouts(planId, from) {
+	const ws = db.prepare('SELECT id FROM workouts WHERE plan_id = ? AND date >= ?').all(planId, from);
+	for (const w of ws) {
+		const logged = db
+			.prepare('SELECT 1 FROM exercise_logs l JOIN workout_exercises we ON we.id = l.workout_exercise_id WHERE we.workout_id = ? LIMIT 1')
+			.get(w.id);
+		if (!logged) db.prepare('DELETE FROM workouts WHERE id = ?').run(w.id);
+	}
+}
+
+export function savePlan(data, id = null, userId = null) {
+	const fields = {
+		weekday: Math.max(0, Math.min(6, Number(data.weekday) || 0)),
+		time: data.time || null,
+		title: data.title || '',
+		notes: data.notes || '',
+		user_ids: JSON.stringify(data.user_ids || []),
+		group_ids: JSON.stringify(data.group_ids || []),
+		exercises: JSON.stringify(
+			(data.exercises || []).map((e) => ({
+				exercise_id: e.exercise_id, user_id: e.user_id || null, sets: int(e.sets) ?? 3, reps_min: int(e.reps_min),
+				reps_max: int(e.reps_max), duration: int(e.duration), superset: int(e.superset)
+			}))
+		)
+	};
+	return db.transaction(() => {
+		if (id) {
+			db.prepare(
+				'UPDATE weekly_plans SET weekday=@weekday, time=@time, title=@title, notes=@notes, user_ids=@user_ids, group_ids=@group_ids, exercises=@exercises WHERE id=@id'
+			).run({ ...fields, id });
+			removeFuturePlanWorkouts(id, today());
+		} else {
+			id = db
+				.prepare(
+					`INSERT INTO weekly_plans (weekday, time, title, notes, user_ids, group_ids, exercises, start_date, created_by)
+					 VALUES (@weekday, @time, @title, @notes, @user_ids, @group_ids, @exercises, @start_date, @created_by)`
+				)
+				.run({ ...fields, start_date: data.start_date || today(), created_by: userId }).lastInsertRowid;
+		}
+		ensurePlans();
+		return id;
+	})();
+}
+
+export function deletePlan(id) {
+	db.transaction(() => {
+		removeFuturePlanWorkouts(id, today());
+		db.prepare('UPDATE workouts SET plan_id = NULL WHERE plan_id = ?').run(id);
+		db.prepare('DELETE FROM weekly_plans WHERE id = ?').run(id);
+	})();
+}
+
+/** Doplní do kalendáře tréninky z rozvrhu na PLAN_WEEKS týdnů dopředu. */
+export function ensurePlans() {
+	const t = today();
+	const horizon = addDays(t, PLAN_WEEKS * 7 - 1);
+	const exists = db.prepare('SELECT 1 FROM workouts WHERE plan_id = ? AND date = ?');
+	const skipped = db.prepare('SELECT 1 FROM plan_skips WHERE plan_id = ? AND date = ?');
+	for (const p of listPlans()) {
+		let d = p.start_date > t ? p.start_date : t;
+		while (weekdayIndex(d) !== p.weekday) d = addDays(d, 1);
+		for (; d <= horizon; d = addDays(d, 7)) {
+			if (exists.get(p.id, d) || skipped.get(p.id, d)) continue;
+			createWorkout({ ...p, date: d, plan_id: p.id }, p.created_by);
+		}
+	}
 }

@@ -46,18 +46,20 @@
 
 <div class="page-head">
 	<h1 class="on-bg">Kalendář</h1>
-	<div class="seg">
-		<button class:on={data.view === 'month'} onclick={() => goto(`?view=month&d=${data.d}`)}>Měsíc</button>
-		<button class:on={data.view === 'week'} onclick={() => goto(`?view=week&d=${data.d}`)}>Týden</button>
-	</div>
+	<a class="btn small" href="/rozvrh"><Icon name="week" size={18} /> Rozvrh</a>
 	<a class="btn small primary" href="/trenink/novy?date={data.view === 'week' && data.from > t ? data.from : t}"><Icon name="plus" size={18} /> Trénink</a>
+</div>
+
+<div class="seg viewseg">
+	<button class:on={data.view === 'month'} onclick={() => goto(`?view=month&d=${data.d}`)}>Měsíc</button>
+	<button class:on={data.view === 'week'} onclick={() => goto(`?view=week&d=${data.d}`)}>Týden</button>
 </div>
 
 <div class="card tight" role="region" aria-label="Kalendář" ontouchstart={(e) => (sx = e.touches[0].clientX)} ontouchend={(e) => { if (sx != null) { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 60) nav(dx < 0 ? 1 : -1); sx = null; } }}>
 	<div class="row between" style="margin-bottom:8px">
 		<button class="icon ghost" onclick={() => nav(-1)} aria-label="Předchozí"><Icon name="left" /></button>
 		<div style="text-align:center">
-			<b>{title}</b><br />
+			<h2 class="mtitle">{title}</h2>
 			<button class="small ghost" onclick={() => goto(`?view=${data.view}&d=${t}`)}>Dnes</button>
 		</div>
 		<button class="icon ghost" onclick={() => nav(1)} aria-label="Další"><Icon name="right" /></button>
@@ -122,28 +124,34 @@
 </div>
 
 <style>
-	.month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-	.dn { text-align: center; font-weight: 600; padding-bottom: 4px; }
+	.viewseg { display: flex; margin-bottom: 14px; }
+	.viewseg button { flex: 1; }
+	.mtitle { margin: 0; font-size: 1.5rem; }
+	.month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+	.dn { text-align: center; font-weight: 700; padding-bottom: 4px; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
 	.cell {
-		min-height: 64px; border-radius: 10px; padding: 4px; background: var(--surface-2);
-		display: flex; flex-direction: column; gap: 3px; color: var(--text); text-decoration: none; border: 2px solid transparent;
+		min-height: 66px; border-radius: 14px; padding: 5px; background: var(--glass-2);
+		display: flex; flex-direction: column; gap: 3px; color: var(--text); text-decoration: none;
+		border: 2px solid transparent; transition: transform .15s var(--ease), border-color .2s;
 	}
-	@media (min-width: 700px) { .cell { min-height: 90px; } }
-	.cell.other { opacity: .45; }
-	.cell.today { border-color: var(--accent); }
-	.num { font-weight: 700; font-size: .9rem; }
-	.marks { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+	.cell:active { transform: scale(.94); }
+	@media (min-width: 700px) { .cell { min-height: 92px; } }
+	.cell.other { opacity: .4; }
+	.cell.today { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+	.num { font-family: var(--font-display); font-weight: 800; font-size: 1.05rem; line-height: 1; }
+	.marks { display: flex; flex-direction: column; gap: 3px; flex: 1; }
 	.mark { display: inline-block; height: 6px; border-radius: 4px; width: 100%; }
 	.legend .mark, .mark.big { width: 18px; height: 10px; }
 	.dayprog { height: 4px; background: var(--border); border-radius: 4px; overflow: hidden; display: block; }
-	.dayprog span { display: block; height: 100%; background: var(--accent); }
+	.dayprog span { display: block; height: 100%; background: var(--accent-grad); }
 	.dayprog.done span { background: var(--ok); }
 	.week { display: flex; flex-direction: column; gap: 6px; }
-	.wday { display: flex; gap: 10px; padding: 10px; border-radius: 12px; background: var(--surface-2); color: var(--text); text-decoration: none; border: 2px solid transparent; }
+	.wday { display: flex; gap: 12px; padding: 12px; border-radius: 16px; background: var(--glass-2); color: var(--text); text-decoration: none; border: 2px solid transparent; }
 	.wday.today { border-color: var(--accent); }
-	.wdate { width: 78px; flex-shrink: 0; display: flex; flex-direction: column; }
+	.wdate { width: 80px; flex-shrink: 0; display: flex; flex-direction: column; }
+	.wdate b { font-family: var(--font-display); font-weight: 800; text-transform: uppercase; font-size: 1.1rem; letter-spacing: .02em; }
 	.wo + .wo { margin-top: 8px; }
-	.wo .progress { margin-top: 4px; }
-	.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); }
+	.wo .progress { margin-top: 5px; height: 6px; }
+	.legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); }
 	.legend > span { display: inline-flex; align-items: center; gap: 6px; }
 </style>

@@ -75,3 +75,12 @@ export function changePassword(userId, oldPassword, newPassword) {
 	db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId);
 	return null;
 }
+
+export function setEmail(userId, email) {
+	db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email ? String(email).trim().toLowerCase() : null, userId);
+}
+
+export function findUserByEmail(email) {
+	if (!email) return null;
+	return parseUser(db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(String(email).trim()));
+}
