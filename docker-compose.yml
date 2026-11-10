@@ -1,0 +1,12 @@
+services:
+  cviceni:
+    build: .
+    container_name: cviceni
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data          # databáze, nahraná videa/obrázky a zálohy
+    environment:
+      TZ: Europe/Prague
+      BACKUP_KEEP: 12         # kolik týdenních záloh držet
