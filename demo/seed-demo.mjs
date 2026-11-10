@@ -158,6 +158,20 @@ for (const w of created.filter((c) => c.d < 0)) {
 	}
 }
 
+// Hodnocení náročnosti: Jakub poslední 3× „na doraz“ (ukázka návrhu odlehčení), Tereza různě
+const fb = db.prepare('SELECT * FROM workout_feedback ORDER BY completed_at').all();
+const jfb = fb.filter((f) => f.user_id === jid);
+for (const [i, f] of jfb.entries()) await J('PUT', `/api/feedback/${f.workout_id}`, { rating: i >= jfb.length - 3 ? 3 : 1 + (i % 2) });
+for (const [i, f] of fb.filter((f) => f.user_id === tid).entries()) await T('PUT', `/api/feedback/${f.workout_id}`, { rating: [2, 1, 2, 3][i % 4] });
+// Povzbuzení
+const lastJ = jfb.at(-1);
+const lastT = fb.filter((f) => f.user_id === tid).at(-1);
+if (lastJ) {
+	await T('POST', '/api/reactions', { workout_id: lastJ.workout_id, to_user: jid, emoji: '🔥' });
+	await T('POST', '/api/reactions', { workout_id: lastJ.workout_id, to_user: jid, emoji: '💪' });
+}
+if (lastT) await J('POST', '/api/reactions', { workout_id: lastT.workout_id, to_user: tid, emoji: '👏' });
+
 // Tělesné míry
 for (let k = 5; k >= 0; k--) {
 	const date = day(-7 * k);
@@ -167,13 +181,14 @@ for (let k = 5; k >= 0; k--) {
 
 // Export
 const TABLES = [
-	'weekly_plans', 'plan_skips', 'users', 'body_areas', 'muscle_groups', 'equipment', 'exercises', 'exercise_groups', 'exercise_equipment', 'user_exercise',
+	'workout_feedback', 'reactions', 'weekly_plans', 'plan_skips', 'users', 'body_areas', 'muscle_groups', 'equipment', 'exercises', 'exercise_groups', 'exercise_equipment', 'user_exercise',
 	'workouts', 'workout_users', 'workout_groups', 'workout_exercises', 'exercise_logs', 'templates', 'template_groups', 'template_exercises', 'body_metrics'
 ];
 const out = { seedToday: TODAY };
 for (const t of TABLES) out[t] = db.prepare(`SELECT * FROM ${t}`).all();
 for (const u of out.users) u.password_hash = '';
 out.current = jid;
+out.kv = { sharedGoal: 12 };
 const file = new URL('./mock/seed.json', import.meta.url);
 fs.writeFileSync(file, JSON.stringify(out));
 console.log('seed.json:', Object.fromEntries(TABLES.map((t) => [t, out[t].length])));

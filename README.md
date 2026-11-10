@@ -37,6 +37,8 @@ Webová aplikace (PWA) pro společné plánování a zapisování tréninků ve 
   - osobní rekordy s hláškou „🎉 nový rekord“,
   - porovnání, kdo letos odcvičil víc,
   - grafy vývoje u každého cviku.
+- **Povzbuzení partnera**: když jeden dokončí trénink, druhému přijde upozornění. Na úvodní stránce může jedním klepnutím poslat 💪 🔥 👏 a odesílateli se reakce ukáže. Společný měsíční cíl („12 tréninků spolu“) nastavíte v Profilu.
+- **Hodnocení náročnosti**: po tréninku *Lehké / Akorát / Na doraz*. Po lehkém tréninku appka příště navrhne vyšší váhu, po tréninku na doraz stejnou. Po třech trénincích za sebou na doraz nabídne odlehčovací týden (doporučené váhy na 60 %).
 - **Váha a tělesné míry** (pas, boky, hrudník, paže, stehno) s grafem.
 - **Upozornění** X minut před tréninkem (výchozí 30). Obsahuje i seznam vybavení, které si máš připravit.
 - **Vzhled**: hlavní barva, případně přechod dvou barev (shora, zleva nebo z kteréhokoli rohu). Barvy tlačítek, rámečků a textu se z ní dopočítají tak, aby měl text vždy dostatečný kontrast (WCAG).

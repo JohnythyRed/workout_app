@@ -2,7 +2,9 @@
 	import { onMount } from 'svelte';
 	import { slide, scale } from 'svelte/transition';
 	import { fmtDate } from '$lib/dates.js';
-	import { celebrate } from '$lib/ui.svelte.js';
+	import { celebrate, haptic } from '$lib/ui.svelte.js';
+	import { api } from '$lib/api.js';
+	import { RATINGS } from '$lib/settings.js';
 	import ExerciseLog from '$lib/components/ExerciseLog.svelte';
 	import Ring from '$lib/components/Ring.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -10,6 +12,18 @@
 	let { data } = $props();
 	const w = $derived(data.workout);
 	let progress = $state({ ...data.workout.progress });
+	let rating = $state(data.workout.feedback?.rating ?? null);
+	async function rate(r) {
+		haptic(10);
+		rating = r;
+		await api('PUT', `/api/feedback/${data.workout.id}`, { rating: r }, { reload: false });
+	}
+	const ratingText = {
+		1: 'Příště přidáme. U cviků ti appka navrhne vyšší váhu.',
+		2: 'Ideální. Pokračuj v tom, co děláš.',
+		3: 'Makačka! Příště appka navrhne udržet stejnou váhu.'
+	};
+	const deload = $derived(!!data.user.settings.deloadUntil && data.user.settings.deloadUntil >= w.date);
 
 	const eqById = $derived(Object.fromEntries(data.equipment.map((e) => [e.id, e])));
 	const groupNames = $derived(
@@ -101,13 +115,22 @@
 {#if allDone}
 	<section class="card done-card" in:scale={{ start: 0.9, duration: 400 }}>
 		<div class="trophy">🏆</div>
-		<div>
+		<div class="grow">
 			<h2>Hotovo!</h2>
-			<p class="muted" style="margin:0">Trénink je odcvičený. <a href="/statistiky">Mrkni na statistiky →</a></p>
+			<p class="small muted" style="margin:0 0 10px">Jak to šlo?</p>
+			<div class="rates">
+				{#each Object.entries(RATINGS) as [k, r]}
+					<button class="rate" class:on={rating === Number(k)} onclick={() => rate(Number(k))} aria-pressed={rating === Number(k)}>
+						<span class="re">{r.emoji}</span>{r.label}
+					</button>
+				{/each}
+			</div>
+			{#if rating}<p class="small" style="margin:10px 0 0">{ratingText[rating]} <a href="/statistiky">Statistiky →</a></p>{/if}
 		</div>
 	</section>
 {/if}
 
+{#if deload}<div class="card tight small">🌿 <b>Odlehčovací týden:</b> doporučené váhy jsou snížené, ať si tělo odpočine.</div>{/if}
 {#if w.notes}<div class="card tight small">📝 {w.notes}</div>{/if}
 
 {#if allEquipment.length}
@@ -143,6 +166,7 @@
 				inSuperset={b.items.length > 1}
 				endsSuperset={i === b.items.length - 1}
 				onprogress={onProgress}
+				{deload}
 			/>
 		{/each}
 	</section>
@@ -157,7 +181,11 @@
 	.title { margin: 2px 0; font-size: 1.9rem; }
 	.big { font-size: 1.9rem; }
 	.of { font-size: 1.05rem; color: var(--muted); }
-	.done-card { display: flex; gap: 14px; align-items: center; border: 2px solid var(--ok); }
+	.done-card { display: flex; gap: 14px; align-items: flex-start; border: 2px solid var(--ok); }
+	.rates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+	.rate { flex-direction: column; gap: 2px; min-height: 64px; padding: 6px 4px; border-radius: var(--r-md); font-size: .82rem; }
+	.rate .re { font-size: 1.5rem; line-height: 1; }
+	.rate.on { background: var(--accent-grad); color: var(--accent-text); border-color: transparent; animation: pop .35s var(--spring); }
 	.done-card h2 { margin: 0; }
 	.trophy { font-size: 2.6rem; animation: pop .6s var(--spring); }
 	.equip-head { width: 100%; background: transparent; border: 0; padding: 0; min-height: 40px; justify-content: flex-start; text-align: left; gap: 10px; font-size: 1.02rem; box-shadow: none; }

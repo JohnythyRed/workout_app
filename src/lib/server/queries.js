@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { db, kvGet, kvSet } from './db.js';
 import { estimate1RM } from '$lib/calc.js';
 import { addDays, today, weekStart, weekdayIndex } from '$lib/dates.js';
 
@@ -192,7 +192,15 @@ export function getWorkoutForUser(id, userId) {
 				mine: getUserExercise(userId, we.exercise_id)
 			};
 		});
-	return { ...w, exercises, progress: workoutProgress(id, userId) };
+	// Jak náročné bylo minule (podle hodnocení tréninku, ve kterém byl cvik naposledy)
+	for (const e of exercises) {
+		if (!e.prev?.workout_exercise_id) continue;
+		const r = db
+			.prepare('SELECT wf.rating FROM workout_feedback wf JOIN workout_exercises we ON we.workout_id = wf.workout_id WHERE we.id = ? AND wf.user_id = ?')
+			.get(e.prev.workout_exercise_id, userId);
+		e.prevRating = r?.rating ?? null;
+	}
+	return { ...w, exercises, progress: workoutProgress(id, userId), feedback: getFeedback(id, userId) };
 }
 
 function writeWorkoutChildren(id, data) {
@@ -308,7 +316,114 @@ export function saveLog(weId, userId, data) {
 		if (d != null && before.maxDuration && d > before.maxDuration.duration) records.push(`nejdelší čas ${d} s`);
 		if (w == null && r != null && before.maxReps && r > before.maxReps.reps && (we.duration == null)) records.push(`nejvíc opakování ${r}`);
 	}
-	return { records, progress: workoutProgress(we.workout_id, userId) };
+	const progress = workoutProgress(we.workout_id, userId);
+	const justCompleted = markCompleted(we.workout_id, userId, progress);
+	return { records, progress, justCompleted, workoutId: we.workout_id, title: justCompleted ? workoutTitle(we.workout_id) : null };
+}
+
+/* ───────────── Dokončení, hodnocení, povzbuzení ───────────── */
+
+const nowIso = () => {
+	const d = new Date();
+	const p = (n) => String(n).padStart(2, '0');
+	return `${today()}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/** Zapíše dokončení tréninku (jen poprvé). Vrací true, pokud byl trénink právě dokončen. */
+function markCompleted(workoutId, userId, progress) {
+	if (!progress.total || progress.done < progress.total) return false;
+	if (db.prepare('SELECT 1 FROM workout_feedback WHERE workout_id = ? AND user_id = ?').get(workoutId, userId)) return false;
+	const w = db.prepare('SELECT date, time FROM workouts WHERE id = ?').get(workoutId);
+	const at = w.date < today() ? `${w.date}T${w.time || '12:00'}` : nowIso();
+	db.prepare('INSERT INTO workout_feedback (workout_id, user_id, completed_at) VALUES (?, ?, ?)').run(workoutId, userId, at);
+	return true;
+}
+
+export function getFeedback(workoutId, userId) {
+	return db.prepare('SELECT * FROM workout_feedback WHERE workout_id = ? AND user_id = ?').get(workoutId, userId) || null;
+}
+
+export function setRating(workoutId, userId, rating) {
+	const r = [1, 2, 3].includes(Number(rating)) ? Number(rating) : null;
+	if (getFeedback(workoutId, userId)) db.prepare('UPDATE workout_feedback SET rating = ? WHERE workout_id = ? AND user_id = ?').run(r, workoutId, userId);
+	else db.prepare('INSERT INTO workout_feedback (workout_id, user_id, rating, completed_at) VALUES (?, ?, ?, ?)').run(workoutId, userId, r, nowIso());
+}
+
+/** Hodnocení posledních dokončených tréninků (nejnovější první). */
+export function recentRatings(userId, n = 3) {
+	return db
+		.prepare('SELECT rating FROM workout_feedback WHERE user_id = ? AND rating IS NOT NULL ORDER BY completed_at DESC LIMIT ?')
+		.all(userId, n)
+		.map((r) => r.rating);
+}
+
+function groupLabel(workoutId) {
+	return (
+		db
+			.prepare('SELECT mg.name FROM workout_groups wg JOIN muscle_groups mg ON mg.id = wg.group_id WHERE wg.workout_id = ?')
+			.all(workoutId)
+			.map((g) => g.name)
+			.join(', ') || 'Trénink'
+	);
+}
+
+export function workoutTitle(workoutId) {
+	const w = db.prepare('SELECT title FROM workouts WHERE id = ?').get(workoutId);
+	return w?.title || groupLabel(workoutId);
+}
+
+/** Dokončené tréninky ostatních za posledních 7 dní + moje reakce na ně. */
+export function partnerFeed(userId) {
+	return db
+		.prepare(
+			`SELECT wf.workout_id, wf.user_id, wf.completed_at, u.name FROM workout_feedback wf JOIN users u ON u.id = wf.user_id
+			 WHERE wf.user_id != ? AND wf.completed_at >= ? ORDER BY wf.completed_at DESC LIMIT 6`
+		)
+		.all(userId, addDays(today(), -6))
+		.map((r) => ({
+			...r,
+			title: workoutTitle(r.workout_id),
+			mine: db.prepare('SELECT emoji FROM reactions WHERE workout_id = ? AND from_user = ? AND to_user = ?').all(r.workout_id, userId, r.user_id).map((x) => x.emoji)
+		}));
+}
+
+/** Přidá / odebere reakci. Vrací true, pokud byla přidána. */
+export function toggleReaction(fromUser, workoutId, toUser, emoji) {
+	const ex = db.prepare('SELECT id FROM reactions WHERE workout_id = ? AND from_user = ? AND to_user = ? AND emoji = ?').get(workoutId, fromUser, toUser, emoji);
+	if (ex) {
+		db.prepare('DELETE FROM reactions WHERE id = ?').run(ex.id);
+		return false;
+	}
+	db.prepare('INSERT INTO reactions (workout_id, from_user, to_user, emoji, created_at) VALUES (?, ?, ?, ?, ?)').run(workoutId, fromUser, toUser, emoji, nowIso());
+	return true;
+}
+
+/** Nepřečtené reakce pro uživatele. */
+export function unseenReactions(userId) {
+	return db
+		.prepare(`SELECT r.*, u.name FROM reactions r JOIN users u ON u.id = r.from_user WHERE r.to_user = ? AND r.seen = 0 ORDER BY r.created_at DESC`)
+		.all(userId)
+		.map((r) => ({ ...r, title: workoutTitle(r.workout_id) }));
+}
+
+export function markReactionsSeen(userId) {
+	db.prepare('UPDATE reactions SET seen = 1 WHERE to_user = ?').run(userId);
+}
+
+/** Společný měsíční cíl: tréninky „spolu“, které dokončili všichni účastníci. */
+export function sharedGoal() {
+	const goal = kvGet('sharedGoal') ?? 12;
+	const month = today().slice(0, 7);
+	let done = 0;
+	for (const w of db.prepare('SELECT id FROM workouts WHERE date LIKE ? AND date <= ?').all(`${month}%`, today())) {
+		const users = db.prepare('SELECT user_id FROM workout_users WHERE workout_id = ?').all(w.id).map((r) => r.user_id);
+		if (users.length >= 2 && users.every((u) => getFeedback(w.id, u))) done++;
+	}
+	return { goal, done };
+}
+
+export function setSharedGoal(n) {
+	kvSet('sharedGoal', Math.max(1, Math.min(60, Math.round(Number(n) || 12))));
 }
 
 /* ───────────── Šablony ───────────── */

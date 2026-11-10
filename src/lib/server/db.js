@@ -180,6 +180,23 @@ CREATE TABLE IF NOT EXISTS plan_skips (
 	date TEXT NOT NULL,
 	PRIMARY KEY (plan_id, date)
 );
+CREATE TABLE IF NOT EXISTS workout_feedback (
+	workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	rating INTEGER,               -- 1 lehké, 2 akorát, 3 na doraz
+	completed_at TEXT NOT NULL,
+	PRIMARY KEY (workout_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS reactions (
+	id INTEGER PRIMARY KEY,
+	workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+	from_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	to_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	emoji TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	seen INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (workout_id, from_user, to_user, emoji)
+);
 CREATE TABLE IF NOT EXISTS kv (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL

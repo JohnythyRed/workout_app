@@ -4,6 +4,11 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import Ring from '$lib/components/Ring.svelte';
 	import CountUp from '$lib/components/CountUp.svelte';
+	import PartnerCard from '$lib/components/PartnerCard.svelte';
+	import { api } from '$lib/api.js';
+	import { toast } from '$lib/ui.svelte.js';
+	import { DELOAD_PCT } from '$lib/settings.js';
+	import { fly } from 'svelte/transition';
 
 	let { data } = $props();
 	const me = $derived(data.user.id);
@@ -14,6 +19,24 @@
 	const label = (w) => w.title || w.groups.map((g) => g.name).join(', ') || 'Trénink';
 	const hour = new Date().getHours();
 	const greet = hour < 10 ? 'Dobré ráno' : hour < 18 ? 'Ahoj' : 'Dobrý večer';
+
+	// Odlehčovací týden
+	const weekEnd = $derived(addDays(data.weekStart, 6));
+	const deloadActive = $derived(!!data.user.settings.deloadUntil && data.user.settings.deloadUntil >= data.today);
+	const showDeload = $derived(data.suggestDeload && !deloadActive && data.user.settings.deloadDismissed !== data.weekStart);
+	async function startDeload() {
+		await api('PUT', '/api/profile', { settings: { deloadUntil: weekEnd } });
+		toast('Odlehčovací týden zapnutý 🌿');
+	}
+	async function dismissDeload() {
+		await api('PUT', '/api/profile', { settings: { deloadDismissed: data.weekStart } });
+	}
+	async function endDeload() {
+		await api('PUT', '/api/profile', { settings: { deloadUntil: null } });
+	}
+	async function thanks() {
+		await api('POST', '/api/reactions/seen', {});
+	}
 
 	const days = $derived(
 		Array.from({ length: 7 }, (_, i) => {
@@ -30,6 +53,41 @@
 	<div class="eyebrow on-bg">{fmtDate(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
 	<h1>{greet}, {data.user.name}</h1>
 </header>
+
+{#if data.reactions.length}
+	<section class="card cheers" out:fly={{ y: -20, duration: 250 }}>
+		<div class="burst" aria-hidden="true">{data.reactions.map((r) => r.emoji).slice(0, 3).join('')}</div>
+		<div class="grow">
+			{#each data.reactions.slice(0, 3) as r}
+				<div><b>{r.name}</b> posílá {r.emoji} <span class="small muted">· {r.title}</span></div>
+			{/each}
+			{#if data.reactions.length > 3}<div class="small muted">a další ({data.reactions.length - 3})</div>{/if}
+		</div>
+		<button class="small soft" onclick={thanks}>Díky ❤️</button>
+	</section>
+{/if}
+
+{#if showDeload}
+	<section class="card deload" transition:fly={{ y: -10, duration: 250 }}>
+		<div class="row">
+			<span class="big-emoji">🌿</span>
+			<div class="grow">
+				<h3 style="margin:0">Dát si odlehčovací týden?</h3>
+				<p class="small muted" style="margin:2px 0 0">Poslední 3 tréninky byly na doraz. Týden s lehčími váhami ({Math.round(DELOAD_PCT * 100)} %) pomůže tělu zregenerovat a pak půjdeš zase nahoru.</p>
+			</div>
+		</div>
+		<div class="row" style="margin-top:10px">
+			<button class="primary small" onclick={startDeload}>Odlehčit do neděle</button>
+			<button class="small ghost" onclick={dismissDeload}>Teď ne</button>
+		</div>
+	</section>
+{:else if deloadActive}
+	<section class="card tight deload row">
+		<span class="big-emoji">🌿</span>
+		<span class="grow small"><b>Odlehčovací týden</b> do {fmtDate(data.user.settings.deloadUntil, { weekday: 'long' })}: doporučené váhy jsou na {Math.round(DELOAD_PCT * 100)} %.</span>
+		<button class="small ghost" onclick={endDeload}>Ukončit</button>
+	</section>
+{/if}
 
 <section class="card week" aria-label="Tento týden">
 	{#each days as d}
@@ -81,6 +139,23 @@
 		<span><b>{w.user_ids.map(nameOf).join(' + ')}</b> dnes cvičí {w.time ? `v ${w.time}` : ''} · {label(w)}</span>
 	</div>
 {/each}
+
+<PartnerCard feed={data.feed} {colors} />
+
+{#if data.users.length > 1}
+	<a class="card goal" href="/profil#cil">
+		<Ring value={data.goal.done} max={data.goal.goal} size={64} stroke={7}>
+			<span class="num">{data.goal.done}</span>
+		</Ring>
+		<div class="grow">
+			<div class="eyebrow">Společný cíl · {fmtDate(data.today, { month: 'long' })}</div>
+			<div class="goal-t"><b class="num">{data.goal.done} / {data.goal.goal}</b> tréninků spolu</div>
+			<div class="small muted">
+				{data.goal.done >= data.goal.goal ? 'Splněno! 🎉 Jste skvělý tým.' : `Zbývá ${data.goal.goal - data.goal.done}. Do toho!`}
+			</div>
+		</div>
+	</a>
+{/if}
 
 <section class="stats">
 	<div class="card tight stat">
@@ -161,6 +236,14 @@
 	.date-badge .eyebrow { color: inherit; font-size: .62rem; }
 	.date-badge .num { font-size: 1.3rem; line-height: 1; }
 
+	.cheers { display: flex; gap: 12px; align-items: center; border: 1px solid var(--glow); }
+	.burst { font-size: 2rem; animation: pop .6s var(--spring); }
+	.deload { border: 1px solid var(--ok); }
+	.deload.row { display: flex; }
+	.big-emoji { font-size: 1.8rem; }
+	.goal { display: flex; gap: 14px; align-items: center; color: var(--text); text-decoration: none; }
+	.goal-t { font-size: 1.05rem; }
+	.goal-t .num { font-size: 1.35rem; }
 	.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 	.quick a { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--text); text-decoration: none; font-weight: 650; font-size: .85rem; margin: 0; }
 	.quick a :global(svg) { color: var(--accent); }

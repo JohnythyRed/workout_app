@@ -34,6 +34,11 @@
 	const theme = $derived(buildTheme(s));
 	const presets = ['#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0d9488', '#0f172a', '#f1f5f9'];
 
+	let goal = $state(data.goal);
+	async function saveGoal() {
+		await api('PUT', '/api/goal', { goal });
+		toast('Společný cíl uložen ✓');
+	}
 	async function saveName() {
 		await api('PUT', '/api/profile', { name });
 		toast('Jméno uloženo ✓');
@@ -177,6 +182,17 @@
 	</div>
 
 	<div>
+		{#if data.users.length > 1}
+			<div class="card" id="cil">
+				<h2>Společný cíl</h2>
+				<p class="small muted" style="margin-top:0">Kolik tréninků spolu chcete každý měsíc odcvičit. Platí pro oba.</p>
+				<div class="row">
+					<input class="grow" type="number" inputmode="numeric" min="1" max="60" bind:value={goal} aria-label="Tréninků spolu za měsíc" />
+					<button onclick={saveGoal}>Uložit</button>
+				</div>
+			</div>
+		{/if}
+
 		<div class="card">
 			<h2>Trénink</h2>
 			<div class="seg" style="margin-bottom:8px">

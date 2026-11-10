@@ -32,8 +32,18 @@ export const DEFAULT_SETTINGS = {
 	warmup: true,
 	notifyMinutes: 30,
 	sound: true,
-	vibrate: true
+	vibrate: true,
+	deloadUntil: null, // datum, do kdy platí odlehčovací týden
+	deloadDismissed: null // datum, kdy byl návrh na odlehčení odmítnut
 };
+
+export const RATINGS = {
+	1: { emoji: '😌', label: 'Lehké' },
+	2: { emoji: '👍', label: 'Akorát' },
+	3: { emoji: '🥵', label: 'Na doraz' }
+};
+export const REACTIONS = ['💪', '🔥', '👏'];
+export const DELOAD_PCT = 0.6;
 
 /** Rozvržení zobrazení cviku pro daného uživatele. */
 export function resolveLayout(settings, exercise) {

@@ -169,7 +169,12 @@ export function getWorkoutForUser(id, userId) {
 			prev: lastPerformance(userId, we.exercise_id, w.date, we.id),
 			mine: getUserExercise(userId, we.exercise_id)
 		}));
-	return { ...w, exercises, progress: workoutProgress(id, userId) };
+	for (const e of exercises) {
+		if (!e.prev?.workout_exercise_id) continue;
+		const pwe = S.workout_exercises.find((x) => x.id === e.prev.workout_exercise_id);
+		e.prevRating = pwe ? getFeedback(pwe.workout_id, userId)?.rating ?? null : null;
+	}
+	return { ...w, exercises, progress: workoutProgress(id, userId), feedback: getFeedback(id, userId) };
 }
 
 function writeWorkoutChildren(id, data) {
@@ -217,6 +222,8 @@ function dropWorkouts(ids) {
 	remove('workout_groups', (r) => ids.has(r.workout_id));
 	remove('workout_exercises', (r) => ids.has(r.workout_id));
 	remove('exercise_logs', (r) => weIds.has(r.workout_exercise_id));
+	remove('workout_feedback', (r) => ids.has(r.workout_id));
+	remove('reactions', (r) => ids.has(r.workout_id));
 }
 
 export function deleteWorkout(id, scope = 'one') {
@@ -263,7 +270,106 @@ export function saveLog(weId, userId, data) {
 		if (d != null && before.maxDuration && d > before.maxDuration.duration) records.push(`nejdelší čas ${d} s`);
 		if (wt == null && r != null && before.maxReps && r > before.maxReps.reps && we.duration == null) records.push(`nejvíc opakování ${r}`);
 	}
-	return { records, progress: workoutProgress(we.workout_id, userId) };
+	const progress = workoutProgress(we.workout_id, userId);
+	const justCompleted = markCompleted(we.workout_id, userId, progress);
+	return { records, progress, justCompleted, workoutId: we.workout_id, title: justCompleted ? workoutTitle(we.workout_id) : null };
+}
+
+/* ───────────── Dokončení, hodnocení, povzbuzení ───────────── */
+
+const nowIso = () => {
+	const d = new Date();
+	const p = (n) => String(n).padStart(2, '0');
+	return `${today()}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function markCompleted(workoutId, userId, progress) {
+	if (!progress.total || progress.done < progress.total) return false;
+	if (getFeedback(workoutId, userId)) return false;
+	const w = S.workouts.find((x) => x.id === workoutId);
+	const at = w.date < today() ? `${w.date}T${w.time || '12:00'}` : nowIso();
+	insert('workout_feedback', { workout_id: workoutId, user_id: userId, rating: null, completed_at: at });
+	return true;
+}
+
+export function getFeedback(workoutId, userId) {
+	return S.workout_feedback.find((f) => f.workout_id === workoutId && f.user_id === userId) || null;
+}
+
+export function setRating(workoutId, userId, rating) {
+	const r = [1, 2, 3].includes(Number(rating)) ? Number(rating) : null;
+	const f = getFeedback(workoutId, userId);
+	if (f) f.rating = r;
+	else insert('workout_feedback', { workout_id: workoutId, user_id: userId, rating: r, completed_at: nowIso() });
+	persist();
+}
+
+export function recentRatings(userId, n = 3) {
+	return S.workout_feedback
+		.filter((f) => f.user_id === userId && f.rating != null)
+		.sort((a, b) => b.completed_at.localeCompare(a.completed_at))
+		.slice(0, n)
+		.map((f) => f.rating);
+}
+
+function groupLabel(workoutId) {
+	return S.workout_groups.filter((g) => g.workout_id === workoutId).map((g) => groupName(g.group_id)).join(', ') || 'Trénink';
+}
+
+export function workoutTitle(workoutId) {
+	return S.workouts.find((w) => w.id === workoutId)?.title || groupLabel(workoutId);
+}
+
+export function partnerFeed(userId) {
+	const from = addDays(today(), -6);
+	return S.workout_feedback
+		.filter((f) => f.user_id !== userId && f.completed_at >= from && S.workouts.some((w) => w.id === f.workout_id))
+		.sort((a, b) => b.completed_at.localeCompare(a.completed_at))
+		.slice(0, 6)
+		.map((f) => ({
+			...f,
+			name: S.users.find((u) => u.id === f.user_id)?.name,
+			title: workoutTitle(f.workout_id),
+			mine: S.reactions.filter((r) => r.workout_id === f.workout_id && r.from_user === userId && r.to_user === f.user_id).map((r) => r.emoji)
+		}));
+}
+
+export function toggleReaction(fromUser, workoutId, toUser, emoji) {
+	const ex = S.reactions.find((r) => r.workout_id === workoutId && r.from_user === fromUser && r.to_user === toUser && r.emoji === emoji);
+	if (ex) {
+		remove('reactions', (r) => r === ex);
+		return false;
+	}
+	insert('reactions', { workout_id: workoutId, from_user: fromUser, to_user: toUser, emoji, created_at: nowIso(), seen: 0 });
+	return true;
+}
+
+export function unseenReactions(userId) {
+	return S.reactions
+		.filter((r) => r.to_user === userId && !r.seen)
+		.sort((a, b) => b.created_at.localeCompare(a.created_at))
+		.map((r) => ({ ...r, name: S.users.find((u) => u.id === r.from_user)?.name, title: workoutTitle(r.workout_id) }));
+}
+
+export function markReactionsSeen(userId) {
+	for (const r of S.reactions) if (r.to_user === userId) r.seen = 1;
+	persist();
+}
+
+export function sharedGoal() {
+	const goal = S.kv?.sharedGoal ?? 12;
+	const month = today().slice(0, 7);
+	let done = 0;
+	for (const w of S.workouts.filter((w) => w.date.startsWith(month) && w.date <= today())) {
+		const users = participants(w.id);
+		if (users.length >= 2 && users.every((u) => getFeedback(w.id, u))) done++;
+	}
+	return { goal, done };
+}
+
+export function setSharedGoal(n) {
+	S.kv = { ...(S.kv || {}), sharedGoal: Math.max(1, Math.min(60, Math.round(Number(n) || 12))) };
+	persist();
 }
 
 /* ───────────── Šablony ───────────── */

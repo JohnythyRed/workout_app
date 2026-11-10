@@ -2,27 +2,39 @@
 	import { slide } from 'svelte/transition';
 	import { api } from '$lib/api.js';
 	import { toast, startTimer, unlockAudio, haptic } from '$lib/ui.svelte.js';
-	import { resolveRest } from '$lib/settings.js';
+	import { resolveRest, DELOAD_PCT } from '$lib/settings.js';
 	import { fmtKg, fmtDuration, roundTo, weightForReps, warmupSets, progressionHint, estimate1RM } from '$lib/calc.js';
 	import ExerciseMedia from './ExerciseMedia.svelte';
 
-	let { we, index, userId, settings, equipmentNames, endsSuperset = true, inSuperset = false, onprogress } = $props();
+	let { we, index, userId, settings, equipmentNames, endsSuperset = true, inSuperset = false, onprogress, deload = false } = $props();
 	const ex = we.exercise;
 	const kind = ex.kind;
 	const plannedReps = we.reps_max || we.reps_min || null;
 
-	// Doporučená váha z cíle / 1RM / minulého výkonu
-	const suggestion = (() => {
+	// Doporučená váha: odlehčovací týden → hodnocení minulého tréninku → cíl / 1RM / minulý výkon
+	const step = (w) => (w >= 20 ? 2.5 : 1);
+	const baseSuggestion = (() => {
 		if (kind !== 'weight' || !plannedReps) return null;
 		if (we.mine?.target_weight) return { weight: we.mine.target_weight, why: 'cílová váha' };
 		if (we.mine?.one_rm) return { weight: roundTo(weightForReps(we.mine.one_rm, plannedReps), 0.5), why: `z 1RM na ${plannedReps} opak.` };
 		if (we.prev?.weight && we.prev?.reps) return { weight: roundTo(weightForReps(estimate1RM(we.prev.weight, we.prev.reps), plannedReps), 0.5), why: 'podle minula' };
 		return null;
 	})();
+	const suggestion = (() => {
+		if (kind !== 'weight') return null;
+		const last = we.prev?.weight;
+		if (deload) {
+			const base = last ?? baseSuggestion?.weight;
+			return base ? { weight: roundTo(base * DELOAD_PCT, 0.5), why: 'odlehčovací týden', adaptive: true } : null;
+		}
+		if (last && we.prevRating === 1) return { weight: last + step(last), why: 'minule lehké → přidej', adaptive: true };
+		if (last && we.prevRating === 3) return { weight: last, why: 'minule na doraz → drž váhu', adaptive: true };
+		return baseSuggestion;
+	})();
 
 	let sets = $state(we.log?.sets ?? we.sets ?? 3);
 	let reps = $state(we.log?.reps ?? we.prev?.reps ?? plannedReps ?? '');
-	let weight = $state(we.log?.weight ?? we.prev?.weight ?? suggestion?.weight ?? '');
+	let weight = $state(we.log?.weight ?? (suggestion?.adaptive ? suggestion.weight : (we.prev?.weight ?? suggestion?.weight)) ?? '');
 	let duration = $state(we.log?.duration ?? we.prev?.duration ?? we.duration ?? '');
 	let done = $state(!!we.log?.done);
 	let open = $state(false);
