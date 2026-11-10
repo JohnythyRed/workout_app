@@ -1,7 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { toast } from '$lib/ui.svelte.js';
+	import { toast, askConfirm } from '$lib/ui.svelte.js';
 	import { estimate1RM, weightForReps, roundTo, fmtKg, percentTable, warmupSets, fmtDuration } from '$lib/calc.js';
 	import { KIND_LABEL } from '$lib/filter.js';
 	import { fmtShort } from '$lib/dates.js';
@@ -35,7 +35,7 @@
 		toast('Uloženo ✓');
 	}
 	async function remove() {
-		if (!confirm(`Opravdu smazat cvik „${ex.name}“? Smaže se i jeho historie.`)) return;
+		if (!(await askConfirm(`Opravdu smazat cvik „${ex.name}“? Smaže se i jeho historie.`, { ok: 'Smazat', danger: true }))) return;
 		await api('DELETE', `/api/exercises/${ex.id}`, undefined, { reload: false });
 		goto('/cviky');
 	}

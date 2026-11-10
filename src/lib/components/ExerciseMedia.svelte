@@ -1,6 +1,8 @@
 <script>
 	// Zobrazení videa / textu / obrázků v pořadí podle nastavení.
 	import { resolveLayout } from '$lib/settings.js';
+	import { fileUrl } from '$lib/files.js';
+	import { DEMO } from '$lib/demo-flag.js';
 	let { exercise, settings } = $props();
 	const layout = $derived(resolveLayout(settings, exercise).filter((p) => p.on));
 
@@ -22,8 +24,8 @@
 		<div class="media">
 			{#if exercise.video_file}
 				<!-- svelte-ignore a11y_media_has_caption -->
-				<video src="/uploads/{exercise.video_file}" controls playsinline preload="metadata"></video>
-			{:else if yt}
+				<video src={fileUrl(exercise.video_file)} controls playsinline preload="metadata"></video>
+			{:else if yt && !DEMO}
 				<div class="yt">
 					<iframe
 						src="https://www.youtube-nocookie.com/embed/{yt}?rel=0&playsinline=1{start}"
@@ -41,14 +43,14 @@
 	{:else if part.key === 'images' && exercise.images?.length}
 		<div class="imgs">
 			{#each exercise.images as img}
-				<button class="ghost imgbtn" onclick={() => (lightbox = img)}><img src="/uploads/{img}" alt={exercise.name} loading="lazy" /></button>
+				<button class="ghost imgbtn" onclick={() => (lightbox = img)}><img src={fileUrl(img)} alt={exercise.name} loading="lazy" /></button>
 			{/each}
 		</div>
 	{/if}
 {/each}
 
 {#if lightbox}
-	<button class="lightbox" onclick={() => (lightbox = null)} aria-label="Zavřít"><img src="/uploads/{lightbox}" alt="" /></button>
+	<button class="lightbox" onclick={() => (lightbox = null)} aria-label="Zavřít"><img src={fileUrl(lightbox)} alt="" /></button>
 {/if}
 
 <style>

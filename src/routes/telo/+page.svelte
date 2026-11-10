@@ -1,6 +1,6 @@
 <script>
 	import { api } from '$lib/api.js';
-	import { toast } from '$lib/ui.svelte.js';
+	import { toast, askConfirm } from '$lib/ui.svelte.js';
 	import { today, fmtShort } from '$lib/dates.js';
 	import LineChart from '$lib/components/LineChart.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -16,7 +16,7 @@
 		toast('Uloženo ✓');
 	}
 	async function del(m) {
-		if (confirm(`Smazat záznam z ${fmtShort(m.date)}?`)) await api('DELETE', `/api/metrics?id=${m.id}`);
+		if (await askConfirm(`Smazat záznam z ${fmtShort(m.date)}?`, { ok: 'Smazat', danger: true })) await api('DELETE', `/api/metrics?id=${m.id}`);
 	}
 	const first = $derived(data.metrics.find((m) => m[shown] != null));
 	const latest = $derived([...data.metrics].reverse().find((m) => m[shown] != null));

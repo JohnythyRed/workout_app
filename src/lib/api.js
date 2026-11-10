@@ -1,5 +1,6 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from './ui.svelte.js';
+import { DEMO } from './demo-flag.js';
 
 /** Volání JSON API; po úspěchu znovu načte data stránky. */
 export async function api(method, url, body, { reload = true } = {}) {
@@ -23,6 +24,11 @@ export async function api(method, url, body, { reload = true } = {}) {
 
 /** Nahrání souboru (stream, bez limitu velikosti v paměti). */
 export async function upload(file, onProgress) {
+	if (DEMO) {
+		const r = await fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+		if (!r.ok) throw new Error('Nahrání selhalo');
+		return r.json();
+	}
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
 		xhr.open('POST', `/api/upload?name=${encodeURIComponent(file.name)}`);

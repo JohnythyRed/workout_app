@@ -1,7 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { toast } from '$lib/ui.svelte.js';
+	import { toast, askText } from '$lib/ui.svelte.js';
 	import { fmtDate, addDays, today } from '$lib/dates.js';
 	import { userColors } from '$lib/markers.js';
 	import Icon from '$lib/components/Icon.svelte';
@@ -13,7 +13,7 @@
 	const who = (w) => (w.user_ids.length > 1 ? 'Spolu' : w.user_ids[0] === data.user.id ? 'Jen já' : `Jen ${nameOf(w.user_ids[0])}`);
 
 	async function copy(w) {
-		const date = prompt('Zkopírovat na datum (RRRR-MM-DD)', addDays(w.date, 7));
+		const date = await askText('Zkopírovat trénink na datum', addDays(w.date, 7), { ok: 'Zkopírovat', type: 'date' });
 		if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
 		await api('POST', `/api/workouts/${w.id}/copy`, { date }, { reload: false });
 		toast('Zkopírováno ✓');

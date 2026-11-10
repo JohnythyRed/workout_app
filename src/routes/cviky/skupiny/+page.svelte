@@ -1,5 +1,6 @@
 <script>
 	import { api } from '$lib/api.js';
+	import { askConfirm, askText } from '$lib/ui.svelte.js';
 	import Icon from '$lib/components/Icon.svelte';
 	let { data } = $props();
 
@@ -9,11 +10,11 @@
 	let newEq = $state({ name: '', at_home: false, at_gym: true });
 
 	async function rename(kind, item) {
-		const name = prompt('Nový název', item.name);
+		const name = await askText('Nový název', item.name);
 		if (name && name.trim()) await op({ op: kind, id: item.id, name });
 	}
 	async function del(kind, item, msg) {
-		if (confirm(msg)) await op({ op: kind, id: item.id });
+		if (await askConfirm(msg, { ok: 'Smazat', danger: true })) await op({ op: kind, id: item.id });
 	}
 </script>
 
@@ -64,7 +65,7 @@
 						<span class="grow">{q.name}</span>
 						<button class="chip" class:on={q.at_home} onclick={() => op({ op: 'updateEquipment', ...q, at_home: !q.at_home })}>🏠</button>
 						<button class="chip" class:on={q.at_gym} onclick={() => op({ op: 'updateEquipment', ...q, at_gym: !q.at_gym })}>🏋️</button>
-						<button class="small icon ghost" onclick={() => { const n = prompt('Název', q.name); if (n?.trim()) op({ op: 'updateEquipment', ...q, name: n }); }} aria-label="Přejmenovat"><Icon name="edit" size={16} /></button>
+						<button class="small icon ghost" onclick={async () => { const n = await askText('Název', q.name); if (n?.trim()) op({ op: 'updateEquipment', ...q, name: n }); }} aria-label="Přejmenovat"><Icon name="edit" size={16} /></button>
 						<button class="small icon ghost danger" onclick={() => del('deleteEquipment', q, `Smazat „${q.name}“?`)} aria-label="Smazat"><Icon name="trash" size={16} /></button>
 					</li>
 				{/each}

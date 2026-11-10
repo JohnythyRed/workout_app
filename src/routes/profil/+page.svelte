@@ -5,6 +5,8 @@
 	import { buildTheme, contrast } from '$lib/theme.js';
 	import LayoutEditor from '$lib/components/LayoutEditor.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { DEMO } from '$lib/demo-flag.js';
+	import { goto } from '$app/navigation';
 
 	let { data } = $props();
 	let s = $state(structuredClone(data.user.settings));
@@ -84,6 +86,10 @@
 	async function backupNow() {
 		await api('POST', '/api/backup', {});
 		toast('Záloha vytvořena ✓');
+	}
+	async function logout() {
+		await api('POST', '/api/logout', {}, { reload: false });
+		goto('/login', { invalidateAll: true });
 	}
 	const fmtSize = (b) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
 </script>
@@ -174,7 +180,9 @@
 
 		<div class="card">
 			<h2>Upozornění</h2>
-			{#if !pushSupported}
+			{#if DEMO}
+				<p class="small muted">V ukázce upozornění nechodí, ve skutečné appce ano.</p>
+			{:else if !pushSupported}
 				<p class="small muted">Tento prohlížeč upozornění nepodporuje, nebo appka neběží přes HTTPS.</p>
 			{:else if pushOn}
 				<p class="small">✅ Upozornění jsou na tomto zařízení zapnutá.</p>
@@ -188,6 +196,7 @@
 			</div>
 		</div>
 
+		{#if !DEMO}
 		<div class="card">
 			<h2>Změna hesla</h2>
 			<div class="field"><input type="password" placeholder="Současné heslo" autocomplete="current-password" bind:value={pw.old} /></div>
@@ -195,7 +204,9 @@
 			<div class="field"><input type="password" placeholder="Nové heslo znovu" autocomplete="new-password" bind:value={pw.new2} /></div>
 			<button onclick={changePw} disabled={!pw.old || !pw.new1}>Změnit heslo</button>
 		</div>
+		{/if}
 
+		{#if !DEMO}
 		<div class="card">
 			<h2>Zálohy</h2>
 			<p class="small muted">Databáze se zálohuje automaticky každý týden na server (složka <code>data/backups</code>).</p>
@@ -209,6 +220,7 @@
 				</ul>
 			{/if}
 		</div>
+		{/if}
 
 		{#if data.users.length < 4}
 			<details class="card">
@@ -222,7 +234,7 @@
 			</details>
 		{/if}
 
-		<form method="POST" action="/logout"><button style="width:100%">Odhlásit se</button></form>
+		<button style="width:100%" onclick={logout}>{DEMO ? 'Přepnout uživatele' : 'Odhlásit se'}</button>
 	</div>
 </div>
 

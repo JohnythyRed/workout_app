@@ -1,10 +1,11 @@
 <script>
 	import { api } from '$lib/api.js';
+	import { askConfirm } from '$lib/ui.svelte.js';
 	import { today } from '$lib/dates.js';
 	import Icon from '$lib/components/Icon.svelte';
 	let { data } = $props();
 	async function del(t) {
-		if (confirm(`Smazat šablonu „${t.name}“?`)) await api('DELETE', `/api/templates/${t.id}`);
+		if (await askConfirm(`Smazat šablonu „${t.name}“?`, { ok: 'Smazat', danger: true })) await api('DELETE', `/api/templates/${t.id}`);
 	}
 </script>
 

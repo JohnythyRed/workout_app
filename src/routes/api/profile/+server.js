@@ -1,6 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { db } from '$lib/server/db.js';
-import { hashPassword, verifyPassword, createUser } from '$lib/server/auth.js';
+import { createUser, saveUserSettings, renameUser, changePassword } from '$lib/server/auth.js';
 import { DEFAULT_SETTINGS } from '$lib/settings.js';
 
 export async function PUT({ request, locals }) {
@@ -10,14 +9,12 @@ export async function PUT({ request, locals }) {
 		const allowed = Object.keys(DEFAULT_SETTINGS).concat(['surface']);
 		const merged = { ...me.settings };
 		for (const k of allowed) if (k in b.settings) merged[k] = b.settings[k];
-		db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(merged), me.id);
+		saveUserSettings(me.id, merged);
 	}
-	if (b.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(String(b.name).trim(), me.id);
+	if (b.name) renameUser(me.id, b.name);
 	if (b.newPassword) {
-		const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(me.id);
-		if (!verifyPassword(b.oldPassword || '', row.password_hash)) throw error(400, 'Původní heslo nesouhlasí');
-		if (b.newPassword.length < 4) throw error(400, 'Heslo musí mít aspoň 4 znaky');
-		db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(b.newPassword), me.id);
+		const err = changePassword(me.id, b.oldPassword, b.newPassword);
+		if (err) throw error(400, err);
 	}
 	return json({ ok: true });
 }

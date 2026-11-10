@@ -58,3 +58,20 @@ export function createUser({ username, name, password, color }) {
 		.prepare('INSERT INTO users (username, name, password_hash, settings) VALUES (?, ?, ?, ?)')
 		.run(username.trim(), name.trim(), hashPassword(password), JSON.stringify(settings)).lastInsertRowid;
 }
+
+export function saveUserSettings(userId, settings) {
+	db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), userId);
+}
+
+export function renameUser(userId, name) {
+	db.prepare('UPDATE users SET name = ? WHERE id = ?').run(String(name).trim(), userId);
+}
+
+/** Změna hesla; vrací chybovou hlášku, nebo null. */
+export function changePassword(userId, oldPassword, newPassword) {
+	const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId);
+	if (!verifyPassword(oldPassword || '', row.password_hash)) return 'Původní heslo nesouhlasí';
+	if (!newPassword || newPassword.length < 4) return 'Heslo musí mít aspoň 4 znaky';
+	db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId);
+	return null;
+}

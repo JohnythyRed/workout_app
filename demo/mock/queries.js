@@ -1,0 +1,468 @@
+// Náhrada src/lib/server/queries.js pro ukázku – stejné funkce, data v paměti telefonu.
+import { S, insert, remove, persist, nocase } from './store.js';
+import { estimate1RM } from '$lib/calc.js';
+import { addDays, today, weekStart, weekdayIndex } from '$lib/dates.js';
+
+const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+const int = (v) => (num(v) == null ? null : Math.round(Number(v)));
+const bySort = (a, b) => a.sort - b.sort || a.id - b.id;
+
+/* ───────────── Taxonomie a vybavení ───────────── */
+
+export function getTaxonomy() {
+	const groups = [...S.muscle_groups].sort(bySort);
+	return [...S.body_areas].sort(bySort).map((a) => ({ ...a, groups: groups.filter((g) => g.area_id === a.id) }));
+}
+
+export function getEquipment() {
+	return [...S.equipment].sort((a, b) => nocase(a.name, b.name));
+}
+
+/* ───────────── Cviky ───────────── */
+
+function withRelations(e) {
+	return {
+		...e,
+		images: JSON.parse(e.images || '[]'),
+		display_layout: e.display_layout ? JSON.parse(e.display_layout) : null,
+		group_ids: S.exercise_groups.filter((g) => g.exercise_id === e.id).map((g) => g.group_id),
+		equipment_ids: S.exercise_equipment.filter((x) => x.exercise_id === e.id).map((x) => x.equipment_id)
+	};
+}
+
+export function listExercises() {
+	return [...S.exercises].sort((a, b) => nocase(a.name, b.name)).map(withRelations);
+}
+
+export function getExercise(id) {
+	const e = S.exercises.find((x) => x.id === id);
+	return e ? withRelations(e) : null;
+}
+
+export function saveExercise(data, id = null) {
+	const fields = {
+		name: String(data.name || '').trim() || 'Bez názvu',
+		description: data.description || '',
+		kind: ['weight', 'bodyweight', 'time'].includes(data.kind) ? data.kind : 'weight',
+		unilateral: data.unilateral ? 1 : 0,
+		owner_id: data.owner_id ? Number(data.owner_id) : null,
+		video_url: data.video_url?.trim() || null,
+		video_file: data.video_file || null,
+		images: JSON.stringify(data.images || []),
+		rest_seconds: int(data.rest_seconds),
+		display_layout: data.display_layout ? JSON.stringify(data.display_layout) : null
+	};
+	if (id) Object.assign(S.exercises.find((e) => e.id === id), fields);
+	else id = insert('exercises', { ...fields, created_at: new Date().toISOString() }).id;
+	remove('exercise_groups', (r) => r.exercise_id === id);
+	remove('exercise_equipment', (r) => r.exercise_id === id);
+	for (const g of data.group_ids || []) insert('exercise_groups', { exercise_id: id, group_id: g });
+	for (const e of data.equipment_ids || []) insert('exercise_equipment', { exercise_id: id, equipment_id: e });
+	persist();
+	return id;
+}
+
+export function deleteExercise(id) {
+	const weIds = new Set(S.workout_exercises.filter((w) => w.exercise_id === id).map((w) => w.id));
+	remove('exercises', (r) => r.id === id);
+	remove('exercise_groups', (r) => r.exercise_id === id);
+	remove('exercise_equipment', (r) => r.exercise_id === id);
+	remove('user_exercise', (r) => r.exercise_id === id);
+	remove('workout_exercises', (r) => r.exercise_id === id);
+	remove('exercise_logs', (r) => r.exercise_id === id || weIds.has(r.workout_exercise_id));
+	remove('template_exercises', (r) => r.exercise_id === id);
+}
+
+export function getUserExercise(userId, exerciseId) {
+	return S.user_exercise.find((r) => r.user_id === userId && r.exercise_id === exerciseId) || null;
+}
+
+export function saveUserExercise(userId, exerciseId, data) {
+	const vals = { one_rm: num(data.one_rm), target_weight: num(data.target_weight), target_reps: int(data.target_reps), notes: data.notes || null };
+	const r = getUserExercise(userId, exerciseId);
+	if (r) Object.assign(r, vals);
+	else insert('user_exercise', { user_id: userId, exercise_id: exerciseId, ...vals });
+	persist();
+}
+
+const byDateId = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id);
+
+export function exerciseHistory(userId, exerciseId) {
+	return S.exercise_logs
+		.filter((l) => l.user_id === userId && l.exercise_id === exerciseId && l.done)
+		.sort(byDateId)
+		.map((l) => ({ ...l, e1rm: estimate1RM(l.weight, l.reps) }));
+}
+
+export function lastPerformance(userId, exerciseId, beforeDate, excludeWeId = null) {
+	const list = S.exercise_logs
+		.filter((l) => l.user_id === userId && l.exercise_id === exerciseId && l.done && l.date <= beforeDate && (l.workout_exercise_id == null || l.workout_exercise_id !== (excludeWeId ?? -1)))
+		.sort(byDateId);
+	return list.at(-1) || null;
+}
+
+export function personalRecords(userId, exerciseId) {
+	let maxWeight = null, maxE1rm = null, maxReps = null, maxDuration = null;
+	for (const h of exerciseHistory(userId, exerciseId)) {
+		if (h.weight != null && (maxWeight == null || h.weight > maxWeight.weight)) maxWeight = h;
+		if (h.e1rm != null && (maxE1rm == null || h.e1rm > maxE1rm.e1rm)) maxE1rm = h;
+		if (h.reps != null && (maxReps == null || h.reps > maxReps.reps)) maxReps = h;
+		if (h.duration != null && (maxDuration == null || h.duration > maxDuration.duration)) maxDuration = h;
+	}
+	return { maxWeight, maxE1rm, maxReps, maxDuration };
+}
+
+/* ───────────── Tréninky ───────────── */
+
+const participants = (wid) => S.workout_users.filter((r) => r.workout_id === wid).map((r) => r.user_id);
+const groupName = (gid) => S.muscle_groups.find((g) => g.id === gid)?.name;
+
+export function workoutProgress(workoutId, userId) {
+	const wes = S.workout_exercises.filter((we) => we.workout_id === workoutId && (we.user_id == null || we.user_id === userId));
+	const done = wes.filter((we) => S.exercise_logs.some((l) => l.workout_exercise_id === we.id && l.user_id === userId && l.done)).length;
+	return { done, total: wes.length };
+}
+
+const byDateTime = (a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
+
+export function workoutsInRange(from, to) {
+	return S.workouts
+		.filter((w) => w.date >= from && w.date <= to)
+		.sort(byDateTime)
+		.map((w) => {
+			const users = participants(w.id);
+			return {
+				...w,
+				user_ids: users,
+				groups: S.workout_groups.filter((g) => g.workout_id === w.id).map((g) => ({ group_id: g.group_id, name: groupName(g.group_id) })),
+				progress: Object.fromEntries(users.map((u) => [u, workoutProgress(w.id, u)]))
+			};
+		});
+}
+
+export function getWorkout(id) {
+	const w = S.workouts.find((x) => x.id === id);
+	if (!w) return null;
+	return {
+		...w,
+		user_ids: participants(id),
+		group_ids: S.workout_groups.filter((g) => g.workout_id === id).map((g) => g.group_id),
+		exercises: S.workout_exercises
+			.filter((we) => we.workout_id === id)
+			.sort(bySort)
+			.map((we) => {
+				const e = S.exercises.find((x) => x.id === we.exercise_id);
+				return { ...we, name: e?.name, kind: e?.kind, unilateral: e?.unilateral };
+			})
+	};
+}
+
+export function getWorkoutForUser(id, userId) {
+	const w = getWorkout(id);
+	if (!w) return null;
+	const exercises = w.exercises
+		.filter((we) => we.user_id == null || we.user_id === userId)
+		.map((we) => ({
+			...we,
+			exercise: getExercise(we.exercise_id),
+			log: S.exercise_logs.find((l) => l.workout_exercise_id === we.id && l.user_id === userId) || null,
+			prev: lastPerformance(userId, we.exercise_id, w.date, we.id),
+			mine: getUserExercise(userId, we.exercise_id)
+		}));
+	return { ...w, exercises, progress: workoutProgress(id, userId) };
+}
+
+function writeWorkoutChildren(id, data) {
+	remove('workout_users', (r) => r.workout_id === id);
+	remove('workout_groups', (r) => r.workout_id === id);
+	for (const u of data.user_ids || []) insert('workout_users', { workout_id: id, user_id: u, notified: 0 });
+	for (const g of data.group_ids || []) insert('workout_groups', { workout_id: id, group_id: g });
+	const keep = new Set();
+	(data.exercises || []).forEach((ex, i) => {
+		const vals = {
+			exercise_id: ex.exercise_id, user_id: ex.user_id || null, sort: i, sets: int(ex.sets) ?? 3,
+			reps_min: int(ex.reps_min), reps_max: int(ex.reps_max), duration: int(ex.duration), superset: int(ex.superset)
+		};
+		const existing = ex.id && S.workout_exercises.find((r) => r.id === Number(ex.id) && r.workout_id === id);
+		if (existing) {
+			Object.assign(existing, vals);
+			keep.add(existing.id);
+		} else keep.add(insert('workout_exercises', { ...vals, workout_id: id }).id);
+	});
+	const gone = new Set(S.workout_exercises.filter((r) => r.workout_id === id && !keep.has(r.id)).map((r) => r.id));
+	remove('workout_exercises', (r) => gone.has(r.id));
+	remove('exercise_logs', (r) => gone.has(r.workout_exercise_id));
+}
+
+export function createWorkout(data, createdBy) {
+	let dates = [data.date];
+	let seriesId = null;
+	if (data.repeat?.until && data.repeat.weekdays?.length) {
+		seriesId = crypto.randomUUID?.() ?? String(Math.random());
+		dates = [];
+		let d = data.date;
+		let guard = 0;
+		while (d <= data.repeat.until && guard++ < 800) {
+			if (data.repeat.weekdays.includes(weekdayIndex(d))) dates.push(d);
+			d = addDays(d, 1);
+		}
+		if (!dates.length) dates = [data.date];
+	}
+	return dates.map((date) => {
+		const id = insert('workouts', { date, time: data.time || null, title: data.title || '', notes: data.notes || '', series_id: seriesId, created_by: createdBy }).id;
+		writeWorkoutChildren(id, { ...data, exercises: (data.exercises || []).map(({ id: _, ...e }) => e) });
+		return id;
+	});
+}
+
+export function updateWorkout(id, data) {
+	const w = S.workouts.find((x) => x.id === id);
+	Object.assign(w, { date: data.date, time: data.time || null, title: data.title || '', notes: data.notes || '' });
+	writeWorkoutChildren(id, data);
+	const weIds = new Set(S.workout_exercises.filter((r) => r.workout_id === id).map((r) => r.id));
+	for (const l of S.exercise_logs) if (weIds.has(l.workout_exercise_id)) l.date = data.date;
+	persist();
+}
+
+function dropWorkouts(ids) {
+	const weIds = new Set(S.workout_exercises.filter((r) => ids.has(r.workout_id)).map((r) => r.id));
+	remove('workouts', (r) => ids.has(r.id));
+	remove('workout_users', (r) => ids.has(r.workout_id));
+	remove('workout_groups', (r) => ids.has(r.workout_id));
+	remove('workout_exercises', (r) => ids.has(r.workout_id));
+	remove('exercise_logs', (r) => weIds.has(r.workout_exercise_id));
+}
+
+export function deleteWorkout(id, scope = 'one') {
+	const w = S.workouts.find((x) => x.id === id);
+	if (!w) return;
+	if (scope === 'future' && w.series_id) dropWorkouts(new Set(S.workouts.filter((x) => x.series_id === w.series_id && x.date >= w.date).map((x) => x.id)));
+	else dropWorkouts(new Set([id]));
+}
+
+export function copyWorkout(id, date) {
+	const w = getWorkout(id);
+	if (!w) return null;
+	return createWorkout({ ...w, date, repeat: null }, w.created_by)[0];
+}
+
+/* ───────────── Záznamy výkonu ───────────── */
+
+export function saveLog(weId, userId, data) {
+	const we = S.workout_exercises.find((r) => r.id === weId);
+	if (!we) return null;
+	const w = S.workouts.find((x) => x.id === we.workout_id);
+	const before = personalRecords(userId, we.exercise_id);
+	const vals = { sets: int(data.sets), reps: int(data.reps), weight: num(data.weight), duration: int(data.duration), done: data.done ? 1 : 0, updated_at: new Date().toISOString() };
+	const log = S.exercise_logs.find((l) => l.workout_exercise_id === weId && l.user_id === userId);
+	if (log) Object.assign(log, vals);
+	else insert('exercise_logs', { workout_exercise_id: weId, exercise_id: we.exercise_id, user_id: userId, date: w.date, ...vals });
+	persist();
+
+	const records = [];
+	if (data.done) {
+		const wt = num(data.weight);
+		const r = int(data.reps);
+		const e = estimate1RM(wt, r);
+		if (wt != null && before.maxWeight && wt > before.maxWeight.weight) records.push(`nejvyšší váha ${wt} kg`);
+		if (e != null && before.maxE1rm && e > before.maxE1rm.e1rm + 0.01) records.push(`odhad 1RM ${Math.round(e * 10) / 10} kg`);
+		const d = int(data.duration);
+		if (d != null && before.maxDuration && d > before.maxDuration.duration) records.push(`nejdelší čas ${d} s`);
+		if (wt == null && r != null && before.maxReps && r > before.maxReps.reps && we.duration == null) records.push(`nejvíc opakování ${r}`);
+	}
+	return { records, progress: workoutProgress(we.workout_id, userId) };
+}
+
+/* ───────────── Šablony ───────────── */
+
+export function getTemplate(id) {
+	const t = S.templates.find((x) => x.id === id);
+	if (!t) return null;
+	return {
+		...t,
+		group_ids: S.template_groups.filter((g) => g.template_id === id).map((g) => g.group_id),
+		exercises: S.template_exercises
+			.filter((te) => te.template_id === id)
+			.sort(bySort)
+			.map((te) => {
+				const e = S.exercises.find((x) => x.id === te.exercise_id);
+				return { ...te, name: e?.name, kind: e?.kind };
+			})
+	};
+}
+
+export function listTemplates() {
+	return [...S.templates].sort((a, b) => nocase(a.name, b.name)).map((t) => getTemplate(t.id));
+}
+
+export function saveTemplate(data, id = null, userId = null) {
+	if (id) S.templates.find((t) => t.id === id).name = data.name;
+	else id = insert('templates', { name: data.name || 'Šablona', created_by: userId }).id;
+	remove('template_groups', (r) => r.template_id === id);
+	remove('template_exercises', (r) => r.template_id === id);
+	for (const g of data.group_ids || []) insert('template_groups', { template_id: id, group_id: g });
+	(data.exercises || []).forEach((e, i) =>
+		insert('template_exercises', {
+			template_id: id, exercise_id: e.exercise_id, sort: i, sets: int(e.sets) ?? 3,
+			reps_min: int(e.reps_min), reps_max: int(e.reps_max), duration: int(e.duration), superset: int(e.superset)
+		})
+	);
+	persist();
+	return id;
+}
+
+export function deleteTemplate(id) {
+	remove('templates', (r) => r.id === id);
+	remove('template_groups', (r) => r.template_id === id);
+	remove('template_exercises', (r) => r.template_id === id);
+}
+
+/* ───────────── Tělesné míry ───────────── */
+
+export const METRICS = { weight: 'Váha (kg)', waist: 'Pas (cm)', hips: 'Boky (cm)', chest: 'Hrudník (cm)', arm: 'Paže (cm)', thigh: 'Stehno (cm)' };
+
+export function listMetrics(userId) {
+	return S.body_metrics.filter((m) => m.user_id === userId).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function saveMetrics(userId, data) {
+	const date = data.date || today();
+	const vals = Object.fromEntries(Object.keys(METRICS).map((k) => [k, num(data[k])]));
+	const m = S.body_metrics.find((r) => r.user_id === userId && r.date === date);
+	if (m) Object.assign(m, vals);
+	else insert('body_metrics', { user_id: userId, date, ...vals });
+	persist();
+}
+
+export function deleteMetric(userId, id) {
+	remove('body_metrics', (r) => r.id === id && r.user_id === userId);
+}
+
+/* ───────────── Statistiky ───────────── */
+
+export function completedWorkouts(userId, from = '0000-00-00', to = '9999-99-99') {
+	return S.workouts
+		.filter((w) => w.date >= from && w.date <= to && participants(w.id).includes(userId))
+		.sort((a, b) => a.date.localeCompare(b.date))
+		.filter((w) => {
+			const p = workoutProgress(w.id, userId);
+			return p.total > 0 && p.done === p.total;
+		});
+}
+
+export function userStats(userId) {
+	const t = today();
+	const done = completedWorkouts(userId, '0000-00-00', t);
+	const year = t.slice(0, 4);
+	const month = t.slice(0, 7);
+
+	const weeks = new Set(done.map((w) => weekStart(w.date)));
+	let streak = 0;
+	let wk = weekStart(t);
+	if (!weeks.has(wk)) wk = addDays(wk, -7);
+	while (weeks.has(wk)) {
+		streak++;
+		wk = addDays(wk, -7);
+	}
+
+	const ws = weekStart(t);
+	const we = addDays(ws, 6);
+	const planned = S.workouts.filter((w) => w.date >= ws && w.date <= we && participants(w.id).includes(userId)).length;
+	const doneWeek = done.filter((w) => w.date >= ws && w.date <= we).length;
+
+	const myLogs = S.exercise_logs.filter((l) => l.user_id === userId && l.done);
+	const areas = [...S.body_areas].sort(bySort);
+	const groups = [];
+	for (const a of areas) {
+		for (const g of S.muscle_groups.filter((x) => x.area_id === a.id).sort(bySort)) {
+			const exIds = new Set(S.exercise_groups.filter((eg) => eg.group_id === g.id).map((eg) => eg.exercise_id));
+			const last = myLogs.filter((l) => exIds.has(l.exercise_id)).reduce((m, l) => (m == null || l.date > m ? l.date : m), null);
+			groups.push({ id: a.id, name: a.name, gid: g.id, gname: g.name, last });
+		}
+	}
+
+	const volumeWeeks = [];
+	for (let i = 7; i >= 0; i--) {
+		const from = addDays(ws, -7 * i);
+		const to = addDays(from, 6);
+		const logs = myLogs.filter((l) => l.date >= from && l.date <= to);
+		volumeWeeks.push({
+			week: from,
+			volume: logs.reduce((s, l) => s + (l.sets ?? 1) * (l.reps ?? 0) * (l.weight ?? 0), 0),
+			count: logs.length,
+			workouts: done.filter((w) => w.date >= from && w.date <= to).length
+		});
+	}
+
+	return {
+		total: done.length,
+		year: done.filter((w) => w.date.startsWith(year)).length,
+		month: done.filter((w) => w.date.startsWith(month)).length,
+		streak,
+		week: { planned, done: doneWeek },
+		groups,
+		volumeWeeks
+	};
+}
+
+export function allRecords(userId) {
+	const ids = [...new Set(S.exercise_logs.filter((l) => l.user_id === userId && l.done).map((l) => l.exercise_id))];
+	return ids
+		.map((id) => S.exercises.find((e) => e.id === id))
+		.filter(Boolean)
+		.sort((a, b) => nocase(a.name, b.name))
+		.map((e) => ({ id: e.id, name: e.name, kind: e.kind, ...personalRecords(userId, e.id) }));
+}
+
+/* ───────────── Taxonomie – úpravy ───────────── */
+
+const maxSort = (t) => S[t].reduce((m, r) => Math.max(m, r.sort || 0), 0) + 1;
+
+function dropGroups(ids) {
+	remove('muscle_groups', (r) => ids.has(r.id));
+	remove('exercise_groups', (r) => ids.has(r.group_id));
+	remove('workout_groups', (r) => ids.has(r.group_id));
+	remove('template_groups', (r) => ids.has(r.group_id));
+}
+
+export function taxonomyOp(b) {
+	const name = String(b.name || '').trim();
+	switch (b.op) {
+		case 'addArea':
+			insert('body_areas', { name, sort: maxSort('body_areas') });
+			break;
+		case 'renameArea':
+			S.body_areas.find((a) => a.id === b.id).name = name;
+			break;
+		case 'deleteArea':
+			dropGroups(new Set(S.muscle_groups.filter((g) => g.area_id === b.id).map((g) => g.id)));
+			remove('body_areas', (r) => r.id === b.id);
+			break;
+		case 'addGroup':
+			insert('muscle_groups', { area_id: b.area_id, name, sort: maxSort('muscle_groups') });
+			break;
+		case 'renameGroup': {
+			const g = S.muscle_groups.find((x) => x.id === b.id);
+			g.name = name;
+			if (b.area_id) g.area_id = b.area_id;
+			break;
+		}
+		case 'deleteGroup':
+			dropGroups(new Set([b.id]));
+			break;
+		case 'addEquipment':
+			insert('equipment', { name, at_home: b.at_home ? 1 : 0, at_gym: b.at_gym ? 1 : 0 });
+			break;
+		case 'updateEquipment':
+			Object.assign(S.equipment.find((e) => e.id === b.id), { name, at_home: b.at_home ? 1 : 0, at_gym: b.at_gym ? 1 : 0 });
+			break;
+		case 'deleteEquipment':
+			remove('equipment', (r) => r.id === b.id);
+			remove('exercise_equipment', (r) => r.equipment_id === b.id);
+			break;
+		default:
+			return false;
+	}
+	persist();
+	return true;
+}

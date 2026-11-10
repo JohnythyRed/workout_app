@@ -1,7 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { toast } from '$lib/ui.svelte.js';
+	import { toast, askText } from '$lib/ui.svelte.js';
 	import { DAY_NAMES, addDays, weekdayIndex } from '$lib/dates.js';
 	import ExercisePicker from './ExercisePicker.svelte';
 	import Icon from './Icon.svelte';
@@ -124,7 +124,7 @@
 	}
 
 	async function saveTemplate() {
-		const name = prompt('Název šablony', f.title || 'Můj trénink');
+		const name = await askText('Název šablony', f.title || 'Můj trénink');
 		if (!name) return;
 		const p = payload();
 		await api('POST', '/api/templates', { name, group_ids: p.group_ids, exercises: p.exercises }, { reload: false });

@@ -71,3 +71,26 @@ export function stopTimer() {
 	clearInterval(tick);
 	ui.timer = null;
 }
+
+// Vlastní dialogy (místo confirm/prompt, které v nainstalované appce vypadají cize).
+export const dialog = $state({ current: null });
+
+/** Potvrzení. Vrací Promise<boolean>. */
+export function askConfirm(message, { ok = 'Potvrdit', danger = false } = {}) {
+	return new Promise((resolve) => {
+		dialog.current = { kind: 'confirm', message, ok, danger, resolve };
+	});
+}
+
+/** Zadání textu. Vrací Promise<string|null>. */
+export function askText(message, value = '', { ok = 'Uložit', type = 'text' } = {}) {
+	return new Promise((resolve) => {
+		dialog.current = { kind: 'text', message, value, ok, type, resolve };
+	});
+}
+
+export function closeDialog(result) {
+	const d = dialog.current;
+	dialog.current = null;
+	d?.resolve(result);
+}

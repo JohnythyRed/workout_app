@@ -3,6 +3,7 @@
 	import { api, upload } from '$lib/api.js';
 	import { DEFAULT_LAYOUT } from '$lib/settings.js';
 	import { toast } from '$lib/ui.svelte.js';
+	import { fileUrl } from '$lib/files.js';
 	import LayoutEditor from './LayoutEditor.svelte';
 	import ExerciseMedia from './ExerciseMedia.svelte';
 
@@ -148,7 +149,7 @@
 			<div class="row" style="margin-top:8px">
 				{#each e.images as img, i}
 					<div class="thumb">
-						<img src="/uploads/{img}" alt="" />
+						<img src={fileUrl(img)} alt="" />
 						<button type="button" class="small" onclick={() => (e.images = e.images.filter((_, k) => k !== i))} aria-label="Odebrat">✕</button>
 					</div>
 				{/each}
