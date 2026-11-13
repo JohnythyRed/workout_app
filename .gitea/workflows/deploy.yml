@@ -25,7 +25,8 @@ jobs:
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' https://workout.tail211183.ts.net/login || true)
             echo "attempt $i: HTTP $code"
-            [ "$code" = "200" ] && exit 0
+            # 2xx or 3xx = app is up (it redirects to /setup or /login)
+            case "$code" in 2??|3??) exit 0;; esac
             sleep 2
           done
           echo "App did not come up" >&2
