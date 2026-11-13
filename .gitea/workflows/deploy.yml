@@ -1,0 +1,36 @@
+# Build the Docker image and redeploy on the homelab after every push to main.
+# Runs on the homelab Gitea runner (label "homelab"), which has access to the host Docker.
+# Deployment config lives in the stacks repo: /srv/homelab/stacks/workout/docker-compose.yml
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: homelab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t workout-app:latest .
+
+      - name: Deploy
+        run: docker compose -f /srv/homelab/stacks/workout/docker-compose.yml up -d --no-deps app
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://workout.tail211183.ts.net/login || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 2
+          done
+          echo "App did not come up" >&2
+          docker compose -f /srv/homelab/stacks/workout/docker-compose.yml logs --tail 50 app
+          exit 1
+
+      - name: Clean up old images
+        run: docker image prune -f
